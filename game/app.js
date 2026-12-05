@@ -25,6 +25,7 @@
     assist: '<path d="M4 18 17 5m-7 0h7v7M4 12v6h6"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.2 9.1a2.8 2.8 0 0 1 5.6 0c0 1.8-2.8 2-2.8 4m0 3.5h.01"/>',
     users: '<circle cx="9" cy="7" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-14a3 3 0 0 1 0 6m4 8v-2a4 4 0 0 0-3-3.9"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/>',
     wallet: '<path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v3h-5a1.5 1.5 0 1 1 0-3h5m-2 3v3a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7"/>',
     gavel: '<path d="m14 12-8 8a1.4 1.4 0 0 1-2-2l8-8m-3-3 3-3 7 7-3 3-7-7Zm-1 1-2-2 5-5 2 2m2 12 2 2 5-5-2-2m-8 12h9"/>',
     shirt: '<path d="m8 4-5 3-2 5 4 2 2-3v9h10v-9l2 3 4-2-2-5-5-3a4 4 0 0 1-8 0Z"/>',
@@ -44,15 +45,22 @@
     const { fill, ink, wash } = palette[Object.hasOwn(palette, color) ? color : defaultColors[id]];
     return `--team:${fill};--team-ink:${ink};--team-wash:${wash}`;
   };
-  const badge = team => `<span class="team-badge" style="${teamStyle(team)}" aria-hidden="true">${escape(team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'))}</span>`;
+  const initials = name => escape(name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'));
+  const badge = team => `<span class="team-badge" style="${teamStyle(team)}" aria-hidden="true">${initials(team.name)}</span>`;
   const teamName = team => escape(team.name);
-  const portrait = (player, className = '') => `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
+  function portrait(player, className = '') {
+    if (player.hasPhoto === false) return `<span class="portrait portrait-fallback ${className}" aria-hidden="true">${initials(player.name)}</span>`;
+    return `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
+  }
 
   let state = restore();
   let count = 3;
   const names = ['Time 1', 'Time 2', 'Time 3', 'Time 4'];
   const setupColors = [...defaultColors];
-  const eras = new Set(['Atual', 'Lenda']);
+  const classOptions = [
+    ['Atual', 'Atuais'], ['Lenda', 'Lendas'], ['Brasileirão', 'Brasileirão'], ['Champions League', 'Champions League'],
+  ];
+  const drawClasses = new Set(['Atual', 'Lenda']);
   let timer;
   let speed = 1;
 
@@ -65,6 +73,7 @@
         team.picks = saved.sales.filter(sale => sale.team === team.id);
         if (saved.phase === 'auction') team.roster = {};
       }
+      if (saved.phase === 'league') game.addReturnFixtures(saved.fixtures);
       return saved;
     } catch {
       return null;
@@ -85,16 +94,40 @@
     steps.innerHTML = `<ol>${['Preparação', 'Leilão', 'Escalação', 'Campeonato'].map((label, index) => `<li ${index === current ? 'aria-current="step" class="active"' : index < current ? 'class="past"' : ''}><span>${index < current ? icon('check') : `0${index + 1}`}</span>${label}</li>`).join('')}</ol>`;
   }
 
-  function setupPage() {
-    return `<div class="setup-grid">
-      <section class="hero" aria-labelledby="hero-title">
+  function hero() {
+    return `<section class="hero" aria-labelledby="hero-title">
         <div class="hero-content">
           <p class="hero-label"><span></span> LEILÃO DE FUTSAL</p>
           <h1 id="hero-title">MONTE O TIME.<br><em>DOMINE A<br> QUADRA.</em></h1>
           <p class="hero-description">Dê lances em craques de todas as eras, escale seu quinteto e dispute o título com seus amigos.</p>
           <div class="hero-stats"><span>${icon('wallet')} R$ 20 por time</span><span>${icon('shirt')} 5 por equipe</span></div>
         </div>
+      </section>`;
+  }
+
+  function modePage() {
+    return `<div class="setup-grid mode-grid">${hero()}
+      <section class="panel mode-panel" aria-labelledby="mode-title">
+        <h2 id="mode-title">Jogar</h2>
+        <div class="mode-actions">
+          <a class="mode-option mode-local" href="#local"><span class="feature-icon">${icon('users')}</span><span><strong>Jogar local</strong><small>2 a 4 pessoas no mesmo aparelho</small></span>${icon('arrow')}</a>
+          <a class="mode-option" href="#online"><span class="feature-icon">${icon('globe')}</span><span><strong>Jogar online</strong><small>Em desenvolvimento</small></span>${icon('arrow')}</a>
+        </div>
       </section>
+    </div>`;
+  }
+
+  function onlinePage() {
+    return `<section class="panel online-panel" aria-labelledby="online-title">
+      <span class="feature-icon">${icon('globe')}</span>
+      <h1 id="online-title">Jogar online</h1>
+      <p>Ainda estamos trabalhando nas salas online.</p>
+      <a class="button secondary" href="#">Voltar aos modos</a>
+    </section>`;
+  }
+
+  function setupPage() {
+    return `<div class="setup-grid">${hero()}
       <section class="panel setup" aria-labelledby="setup-title">
         <div class="setup-intro">
           <span class="feature-icon">${icon('users')}</span>
@@ -107,19 +140,19 @@
             <div class="segmented">${[2, 3, 4].map(number => `<button type="button" aria-pressed="${count === number}" data-action="count" data-count="${number}">${number} times</button>`).join('')}</div>
           </fieldset>
           <div class="name-fields">${names.slice(0, count).map((name, index) => `<div class="name-field"><button class="name-label" type="button" data-action="open-colors" data-color-team="${index}" aria-haspopup="dialog" aria-label="${colorButtonLabel(index)}" style="${teamStyle({ id: index, color: setupColors[index] })}"><span class="team-dot" aria-hidden="true"></span>Time ${index + 1}</button><input data-team="${index}" aria-label="Nome do time ${index + 1}" name="team-${index}" maxlength="24" value="${escape(name)}" placeholder="Nome do time" autocomplete="off"></div>`).join('')}</div>
-          <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${[['Atual', 'Atuais'], ['Lenda', 'Lendas']].map(([value, label]) => `<label><input type="checkbox" value="${value}" data-era ${eras.has(value) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
+          <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${classOptions.map(([value, label]) => `<label><input type="checkbox" value="${value}" data-draw-class ${drawClasses.has(value) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
           <p class="form-error" id="setup-error" role="alert" hidden></p>
           <p class="setup-note" id="setup-note" aria-live="polite">${poolMessage()}</p>
-          <button class="button primary setup-submit" type="submit" ${eras.size ? '' : 'disabled'}><span>Começar leilão</span>${icon('arrow')}</button>
+          <button class="button primary setup-submit" type="submit" ${drawClasses.size ? '' : 'disabled'}><span>Começar leilão</span>${icon('arrow')}</button>
         </form>
       </section>
     </div>
     <section class="game-guide" aria-labelledby="guide-title">
       <h2 id="guide-title">Da mesa à quadra</h2>
       <div class="guide-grid">
-        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou mais. Os outros times podem aumentar o lance ou passar.')}
+        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou usa um dos dois pulos. Os outros times podem aumentar o lance ou passar.')}
         ${guideCard('shirt', 'Escale os cinco', 'Compre os atletas e distribua as posições após o leilão. As vagas restantes custam R$ 1 cada.')}
-        ${guideCard('trophy', 'Dispute o título', 'Veja gols, cartões e defesas ao vivo na simulação. Cada time enfrenta todos os demais.')}
+        ${guideCard('trophy', 'Dispute o título', 'Enfrente cada adversário em casa e fora. Acompanhe gols, cartões e defesas na simulação.')}
       </div>
     </section>`;
   }
@@ -137,7 +170,7 @@
   }
 
   function poolMessage() {
-    const size = game.poolSize(count, [...eras]);
+    const size = game.poolSize(count, [...drawClasses]);
     return `${icon('ball')} ${size ? `${size} atletas no sorteio · Jogadas no mesmo aparelho` : 'Marque pelo menos uma classe para começar.'}`;
   }
 
@@ -154,13 +187,16 @@
   }
 
   function rosterCard(team) {
-    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados`)}
+    const jumps = game.skipsLeft(team);
+    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados · ${jumps} ${jumps === 1 ? 'pulo' : 'pulos'}`)}
       <ul>${team.picks.map(pick => `<li>${portrait(players[pick.player])}<span>${players[pick.player].name}</span><small>${money(pick.price)}</small></li>`).join('') || '<li class="roster-empty">Nenhum atleta comprado</li>'}</ul></article>`;
   }
 
   function auctionPage() {
     const { cursor, auctionLimit, lot, teams } = state;
     const player = players[state.deck[cursor]];
+    const tags = player.era === 'Aposentado' ? ['Aposentado', ...player.drawClasses] : player.drawClasses;
+    const tagStyles = { Atual: 'era', Lenda: 'era legend' };
     const dealer = teams[lot.dealer];
     const progress = 100 * (cursor + 1) / auctionLimit;
     return `${pageTitle('Leilão', 'Quem dá mais?', 'Um craque por vez. Confira seu saldo antes de dar o lance.', `<div class="lot-count"><span>LOTE</span><strong>${cursor + 1}<small> / ${auctionLimit}</small></strong></div>`)}
@@ -168,13 +204,13 @@
       <div class="auction-grid">
         <section class="player-panel" aria-label="Atleta sorteado">
           ${portrait(player, 'auction-portrait')}
-          <div class="player-tags"><span class="era ${player.era === 'Lenda' ? 'legend' : ''}">${player.era}</span></div>
+          <div class="player-tags">${tags.map(tag => `<span class="${tagStyles[tag] ?? ''}">${tag}</span>`).join('')}</div>
           <div class="player-rating"><strong>${player.rating}</strong><span>NOTA NO JOGO</span></div>
           <div class="player-info"><p>${player.country}</p><h2>${player.name}</h2></div>
         </section>
         <section class="panel bid-panel" aria-label="Lances e arremate">
           ${lot.sold ? saleDetails(lot.sold, teams, cursor + 1 >= auctionLimit) : liveBid(lot, dealer, teams[lot.turn])}
-          ${lot.history.length ? `<details class="bid-history"><summary>Histórico de lances (${lot.history.length})</summary><ol>${[...lot.history].reverse().map(entry => `<li><span>${teamName(teams[entry.team])}</span><strong>${entry.passed ? 'Passou' : money(entry.price)}</strong></li>`).join('')}</ol></details>` : ''}
+          ${lot.history.length ? `<details class="bid-history"><summary>Histórico do lote (${lot.history.length})</summary><ol>${[...lot.history].reverse().map(entry => `<li><span>${teamName(teams[entry.team])}</span><strong>${entry.skipped ? 'Usou um pulo' : entry.passed ? 'Passou' : money(entry.price)}</strong></li>`).join('')}</ol></details>` : ''}
         </section>
       </div>
       <section class="section-block"><h2>Elencos e saldos</h2><div class="roster-grid">${teams.map(team => rosterCard(team)).join('')}</div></section>`;
@@ -189,12 +225,16 @@
   function liveBid(lot, dealer, team) {
     const min = (lot.bid?.price ?? 0) + 1;
     const max = game.maxBid(team);
-    return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · lance obrigatório'}</p>
+    const canSkip = game.canSkip(state, team.id);
+    const secondary = lot.bid ? button('Passar', 'pass', { style: 'secondary' })
+      : button('Pular atleta', 'skip', { style: 'secondary', disabled: !canSkip });
+    const openingNote = game.skipsLeft(team) && !canSkip ? 'Este atleta é necessário para fechar os elencos.' : '';
+    return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · abertura do lance'}</p>
       <h2>${teamName(team)}, sua vez</h2>
       <div class="bid-amount"><span>${lot.bid ? `Maior lance · ${teamName(state.teams[lot.bid.team])}` : 'Lance inicial'}</span><strong>${money(lot.bid?.price ?? 1)}</strong></div>
       <form id="bid-form"><div class="bid-fields"><label>Seu lance (R$)<input id="bid-value" name="bid" type="number" min="${min}" max="${max}" step="1" value="${min}" required inputmode="numeric"></label></div>
-      <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.</p>
-      <div class="bid-buttons">${lot.bid ? button('Passar', 'pass', { style: 'secondary' }) : ''}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
+      <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.${!lot.bid && openingNote ? ` ${openingNote}` : ''}</p>
+      <div class="bid-buttons">${secondary}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
   }
 
   function lineupsPage() {
@@ -223,17 +263,22 @@
     return match.minute < 20 ? '1º tempo' : match.minute === 20 ? 'Intervalo' : '2º tempo';
   }
 
+  function roundLabel({ leg, round }) {
+    const label = { ida: 'Ida', volta: 'Volta' }[leg];
+    return label ? `${label} · Rodada ${round}` : `Rodada ${round}`;
+  }
+
   function fixtureList() {
-    return `<ol class="fixture-list">${state.fixtures.map((match, index) => `<li class="${index === state.matchIndex && state.phase === 'league' ? 'current' : ''}"><span>Rodada ${match.round}</span><div><strong>${teamName(state.teams[match.home])}</strong><b>${match.done ? match.score.join(' – ') : '×'}</b><strong>${teamName(state.teams[match.away])}</strong></div></li>`).join('')}</ol>`;
+    return `<ol class="fixture-list">${state.fixtures.map((match, index) => `<li class="${index === state.matchIndex && state.phase === 'league' ? 'current' : ''}"><span>${roundLabel(match)}</span><div><strong title="Em casa">${teamName(state.teams[match.home])}</strong><b>${match.done ? match.score.join(' – ') : '×'}</b><strong title="Fora de casa">${teamName(state.teams[match.away])}</strong></div></li>`).join('')}</ol>`;
   }
 
   function leaguePage() {
     const match = state.fixtures[state.matchIndex];
     const teams = [state.teams[match.home], state.teams[match.away]];
-    return `${pageTitle('Campeonato', 'Bola em jogo', `Rodada ${match.round} · Jogo ${state.matchIndex + 1} de ${state.fixtures.length}`, button('Classificação', 'table', { style: 'secondary', before: 'list' }))}
+    return `${pageTitle('Campeonato', 'Bola em jogo', `${roundLabel(match)} · Jogo ${state.matchIndex + 1} de ${state.fixtures.length}`, button('Classificação', 'table', { style: 'secondary', before: 'list' }))}
       <div class="league-live-grid"><section class="score-panel" aria-label="Placar">
         <p class="match-status" id="match-status">${matchStatus(match)}</p>
-        <div class="scoreboard">${teams.map((team, side) => `<div>${badge(team)}<h2>${teamName(team)}</h2><span id="score-${side}" class="score">${match.score[side]}</span></div>`).join('')}</div>
+        <div class="scoreboard">${teams.map((team, side) => `<div>${badge(team)}<h2>${teamName(team)}</h2><span class="venue-label">${side ? 'Fora de casa' : 'Em casa'}</span><span id="score-${side}" class="score">${match.score[side]}</span></div>`).join('')}</div>
         <div class="clock-line"><span id="match-clock">${formatClock(match.minute)}</span><progress id="match-progress" aria-label="Tempo de jogo" value="${match.minute}" max="${game.duration}"></progress><span>40:00</span></div>
         <div class="match-controls" id="match-controls">${matchControls(match)}</div>
       </section>
@@ -314,17 +359,25 @@
 
   function openRules() {
     openDialog('Como jogar', `<ol class="rules-list">
-      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Escolha atletas atuais, lendas ou as duas classes.</li>
-      <li><strong>Dê os lances por turno.</strong> O dealer gira a cada lote e precisa abrir com pelo menos R$ 1. Quem passa sai da disputa por aquele atleta.</li>
+      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Marque Atuais, Lendas, Brasileirão ou Champions League. Cada atleta conta uma vez, mesmo quando pertence a mais de uma classe selecionada.</li>
+      <li><strong>Dê os lances por turno.</strong> Cada time tem dois pulos por leilão para quando for dealer. Ao pular, outro time pode abrir o lance. Se o atleta for necessário para fechar os elencos, o dealer precisa dar um lance. Depois da abertura, passar continua disponível sem gastar pulo.</li>
       <li><strong>Complete o quinteto.</strong> Ao fim do leilão, o jogo usa R$ 1 por vaga aberta para comprar os atletas restantes. Depois, distribua os cinco atletas livremente entre goleiro, fixo, alas e pivô.</li>
-      <li><strong>Dispute a liga.</strong> Cada time enfrenta os demais em partidas simuladas de 40 minutos acelerados. A quadra marca gols, assistências e cartões. Vitória vale 3 pontos e empate vale 1.</li>
+      <li><strong>Dispute a liga.</strong> Cada time enfrenta os demais em jogos de ida e volta, com o mando invertido. As partidas simulam 40 minutos acelerados. Vitória vale 3 pontos e empate vale 1.</li>
     </ol><p class="table-note">As notas são adaptações para o jogo. <a href="assets/ft_jogadores/creditos.html">Créditos das fotos</a></p>`);
   }
 
   function render(focus = false) {
-    renderSteps();
-    const view = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase] ?? setupPage;
-    app.innerHTML = view();
+    const hash = location.hash;
+    const local = hash === '#local';
+    steps.hidden = !local;
+    document.querySelector('#restart-session').hidden = !local || !state || state.phase === 'results';
+    let view = hash === '#online' ? onlinePage : modePage;
+    if (local) {
+      renderSteps();
+      view = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase] ?? setupPage;
+    }
+    const backLink = local ? `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>` : '';
+    app.innerHTML = backLink + view();
     if (focus) {
       app.focus({ preventScroll: true });
       window.scrollTo(0, 0);
@@ -409,9 +462,14 @@
       app.querySelector(`[data-count="${count}"]`).focus();
     },
     rules: openRules,
-    home: confirmRestart,
     restart: confirmRestart,
     'restart-confirm': reset,
+    skip() {
+      if (game.skip(state, state.lot.turn)) {
+        save();
+        render(true);
+      }
+    },
     pass() {
       if (game.pass(state, state.lot.turn)) {
         save();
@@ -463,6 +521,11 @@
 
   document.querySelector('.brand').innerHTML = `<span class="brand-mark">${icon('mark')}</span><span>DRAFT<span> DE QUADRA</span></span>`;
   document.querySelector('.rules-button').insertAdjacentHTML('afterbegin', icon('help'));
+  window.addEventListener('hashchange', () => {
+    if (location.hash !== '#local') stopTimer();
+    if (dialog.open) dialog.close();
+    render(true);
+  });
   document.addEventListener('click', event => {
     const target = event.target.closest('[data-action]');
     if (target) actions[target.dataset.action]?.(target);
@@ -474,11 +537,11 @@
 
   app.addEventListener('change', event => {
     const target = event.target;
-    if (target.matches('[data-era]')) {
-      if (target.checked) eras.add(target.value);
-      else eras.delete(target.value);
+    if (target.matches('[data-draw-class]')) {
+      if (target.checked) drawClasses.add(target.value);
+      else drawClasses.delete(target.value);
       app.querySelector('#setup-note').innerHTML = poolMessage();
-      app.querySelector('.setup-submit').disabled = !eras.size;
+      app.querySelector('.setup-submit').disabled = !drawClasses.size;
     }
     if (target.matches('[data-lineup]')) {
       const { lineup, role } = target.dataset;
@@ -501,7 +564,7 @@
         error.textContent = 'Use um nome diferente para cada time.';
         return;
       }
-      state = game.start(teamNames, [...eras]);
+      state = game.start(teamNames, [...drawClasses]);
       if (!state) return;
       state.teams.forEach(team => { team.color = setupColors[team.id]; });
       save();

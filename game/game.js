@@ -4,6 +4,7 @@
   const positions = Object.keys(roles);
   const budget = 20;
   const duration = 40;
+  const skipAllowance = 2;
 
   function shuffle(items, random = Math.random) {
     const result = [...items];
@@ -14,8 +15,12 @@
     return result;
   }
 
-  function poolSize(teamCount, eras) {
-    return Math.min(teamCount * positions.length + 5, players.filter(player => eras.includes(player.era)).length);
+  function drawPool(classes) {
+    return players.filter(player => player.drawClasses.some(drawClass => classes.includes(drawClass)));
+  }
+
+  function poolSize(teamCount, classes) {
+    return Math.min(teamCount * positions.length + 5, drawPool(classes).length);
   }
 
   function emptySlots(team) {
@@ -28,6 +33,10 @@
 
   function hasVacancy(team) {
     return team.picks.length < positions.length;
+  }
+
+  function skipsLeft(team) {
+    return skipAllowance - (team.skipsUsed ?? 0);
   }
 
   function purchase(state, teamId, player, price, forced = false) {
@@ -55,6 +64,12 @@
     return Array.from({ length: count }, (_, offset) => (start + offset) % count);
   }
 
+  function setDealer(state, dealer) {
+    state.lot.dealer = dealer;
+    state.lot.turn = dealer;
+    state.nextDealer = (dealer + 1) % state.teams.length;
+  }
+
   function reveal(state) {
     if (state.cursor >= state.auctionLimit) {
       closeRosters(state);
@@ -62,15 +77,15 @@
     }
     const order = turnOrder(state.nextDealer, state.teams.length);
     const dealer = order.find(team => hasVacancy(state.teams[team]));
-    state.lot = { dealer, turn: dealer, bid: null, passed: [], history: [], sold: null };
-    state.nextDealer = (dealer + 1) % state.teams.length;
+    state.lot = { bid: null, passed: [], history: [], sold: null };
+    setDealer(state, dealer);
   }
 
-  function start(names, eras, random = Math.random) {
-    const teams = names.map((name, id) => ({ id, name, balance: budget, picks: [], roster: {} }));
-    const pool = players.filter(player => eras.includes(player.era));
+  function start(names, classes, random = Math.random) {
+    const teams = names.map((name, id) => ({ id, name, balance: budget, skipsUsed: 0, picks: [], roster: {} }));
+    const pool = drawPool(classes);
     if (pool.length < teams.length * positions.length) return null;
-    const deck = shuffle(pool, random).slice(0, poolSize(teams.length, eras)).map(player => player.id);
+    const deck = shuffle(pool, random).slice(0, poolSize(teams.length, classes)).map(player => player.id);
     const state = {
       phase: 'auction', teams, deck, cursor: 0,
       auctionLimit: teams.length * 4, nextDealer: Math.floor(random() * teams.length),
@@ -113,6 +128,36 @@
     return true;
   }
 
+  function nextOpeningDealer(state) {
+    const { lot, teams } = state;
+    return turnOrder((lot.turn + 1) % teams.length, teams.length).find(id =>
+      id !== lot.turn && !lot.passed.includes(id) && hasVacancy(teams[id]));
+  }
+
+  function canSkip(state, teamId) {
+    const lot = state.lot;
+    if (state.phase !== 'auction' || !lot || lot.bid || lot.turn !== teamId
+      || skipsLeft(state.teams[teamId]) <= 0) return false;
+    if (nextOpeningDealer(state) !== undefined) return true;
+    const vacancies = state.teams.reduce((total, team) => total + positions.length - team.picks.length, 0);
+    return state.deck.length - state.cursor - 1 >= vacancies;
+  }
+
+  function skip(state, teamId) {
+    if (!canSkip(state, teamId)) return false;
+    const next = nextOpeningDealer(state);
+    const team = state.teams[teamId];
+    team.skipsUsed = (team.skipsUsed ?? 0) + 1;
+    state.lot.passed.push(teamId);
+    state.lot.history.push({ team: teamId, skipped: true });
+    if (next !== undefined) setDealer(state, next);
+    else {
+      state.cursor++;
+      reveal(state);
+    }
+    return true;
+  }
+
   function nextLot(state) {
     if (state.phase !== 'auction' || !state.lot?.sold) return false;
     state.cursor++;
@@ -147,6 +192,20 @@
     return true;
   }
 
+  function createFixture(home, away, round, leg) {
+    return { home, away, round, leg, minute: 0, score: [0, 0], events: [], cards: [{}, {}], done: false };
+  }
+
+  function addReturnFixtures(fixtures) {
+    if (!fixtures.length || fixtures.some(match => match.leg === 'volta')) return;
+    const lastRound = fixtures.at(-1).round;
+    const returnFixtures = fixtures.map(match => {
+      match.leg = 'ida';
+      return createFixture(match.away, match.home, match.round + lastRound, 'volta');
+    });
+    fixtures.push(...returnFixtures);
+  }
+
   function startLeague(state, random = Math.random) {
     if (state.phase !== 'lineups' || state.teams.some(team => emptySlots(team).length)) return false;
     const order = shuffle(state.teams.map(team => team.id), random);
@@ -156,10 +215,11 @@
         const home = order[index];
         const away = order[order.length - 1 - index];
         if (home === null || away === null) continue;
-        state.fixtures.push({ home, away, round, minute: 0, score: [0, 0], events: [], cards: [{}, {}], done: false });
+        state.fixtures.push(createFixture(home, away, round, 'ida'));
       }
       order.splice(1, 0, order.pop());
     }
+    addReturnFixtures(state.fixtures);
     state.phase = 'league';
     return true;
   }
@@ -265,6 +325,7 @@
 
   globalThis.DraftGame = {
     budget, roles, positions, duration, start, emptySlots, maxBid, poolSize,
-    bid, pass, nextLot, setPosition, suggestLineup, startLeague, playMinute, nextMatch, standings, compareStandings,
+    bid, pass, skip, canSkip, skipsLeft, nextLot, setPosition, suggestLineup, startLeague, addReturnFixtures,
+    playMinute, nextMatch, standings, compareStandings,
   };
 })();

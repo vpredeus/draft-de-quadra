@@ -1,6 +1,7 @@
 (() => {
   const game = globalThis.DraftGame;
   const players = globalThis.DraftPlayers;
+  const online = globalThis.DraftOnline;
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
   const steps = document.querySelector('#steps');
@@ -54,7 +55,8 @@
     return `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
   }
 
-  let state = restore();
+  let localState = restore();
+  let state = localState;
   let count = 3;
   const names = ['Time 1', 'Time 2', 'Time 3', 'Time 4'];
   const setupColors = [...defaultColors];
@@ -64,6 +66,17 @@
   const drawClasses = new Set(['Atual', 'Lenda']);
   let timer;
   let speed = 1;
+  let roomSession = online.restore();
+  let room;
+  let pollTimer;
+  let pending = false;
+  let polling = false;
+  let roomError = '';
+  let connectionError = '';
+  const inOnlineMode = () => location.hash === '#online';
+  const canManage = () => !inOnlineMode() || room?.me.host;
+  const canControl = id => !inOnlineMode() || room?.me.id === id;
+  const matchRunning = () => inOnlineMode() ? room?.clock.nextAt != null : Boolean(timer);
 
   function restore() {
     try {
@@ -82,6 +95,8 @@
   }
 
   function save() {
+    if (inOnlineMode()) return;
+    localState = state;
     try {
       if (state) localStorage.setItem(storageKey, JSON.stringify(state));
       else localStorage.removeItem(storageKey);
@@ -112,19 +127,184 @@
         <h2 id="mode-title">Jogar</h2>
         <div class="mode-actions">
           <a class="mode-option mode-local" href="#local"><span class="feature-icon">${icon('users')}</span><span><strong>Jogar local</strong><small>2 a 4 pessoas no mesmo aparelho</small></span>${icon('arrow')}</a>
-          <a class="mode-option" href="#online"><span class="feature-icon">${icon('globe')}</span><span><strong>Jogar online</strong><small>Em desenvolvimento</small></span>${icon('arrow')}</a>
+          <a class="mode-option" href="#online"><span class="feature-icon">${icon('globe')}</span><span><strong>Jogar online</strong><small>2 a 4 pessoas em aparelhos diferentes</small></span>${icon('arrow')}</a>
         </div>
       </section>
     </div>`;
   }
 
   function onlinePage() {
-    return `<section class="panel online-panel" aria-labelledby="online-title">
-      <span class="feature-icon">${icon('globe')}</span>
-      <h1 id="online-title">Jogar online</h1>
-      <p>Ainda estamos trabalhando nas salas online.</p>
-      <a class="button secondary" href="#">Voltar aos modos</a>
-    </section>`;
+    if (roomSession) {
+      if (!room) return `<section class="panel online-panel"><h1>Jogar online</h1>
+        <p>Reconectando à sala ${escape(roomSession.code)}…</p>
+        ${button('Voltar às salas', 'forget-room', { style: 'secondary' })}</section>`;
+      const classes = classOptions.filter(([value]) => room.classes.includes(value)).map(([, label]) => label);
+      const full = room.members.length === room.limit;
+      return `<section class="panel online-panel" aria-labelledby="online-title">
+        <h1 id="online-title">Sala ${room.code}</h1>
+        <p>Envie o link ou diga o código da sala para seus amigos.</p>
+        ${button('Copiar link do convite', 'copy-invite', { style: 'secondary' })}
+        <div class="room-members"><h2>Times (${room.members.length}/${room.limit})</h2>
+        <ul>${room.members.map(member => `<li>${badge(member)}${teamName(member)}<small>${[member.id === 0 && 'Anfitrião', member.id === room.me.id && 'Você'].filter(Boolean).join(' · ')}</small></li>`).join('')}</ul>
+        <p>${classes.join(' · ')}</p></div>
+        ${room.me.host ? button('Começar leilão', 'start', { after: 'arrow', disabled: !full })
+          : '<p>Aguarde o anfitrião começar o leilão.</p>'}
+        ${room.me.host && !full ? '<p class="room-help">O leilão começa quando todas as vagas estiverem preenchidas.</p>' : ''}
+      </section>`;
+    }
+    const invite = new URLSearchParams(location.search).get('sala')?.toUpperCase() ?? '';
+    const create = `<section class="panel online-panel" aria-labelledby="create-room-title">
+        <span class="feature-icon">${icon('globe')}</span>
+        <h2 id="create-room-title">Criar sala</h2>
+        <form id="create-room" class="room-form">
+          <label>Nome do seu time<input name="name" maxlength="24" required autocomplete="off"></label>
+          <label>Quantidade de times<select name="limit"><option value="2">2 times</option><option value="3">3 times</option><option value="4">4 times</option></select></label>
+          <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${classOptions.map(([value, label], index) => `<label><input type="checkbox" name="classes" value="${value}" ${index < 2 ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
+          <button type="submit" class="button primary">Criar sala</button>
+        </form>
+      </section>`;
+    const join = `<section class="panel online-panel" aria-labelledby="join-room-title">
+        <span class="feature-icon">${icon('users')}</span>
+        <h2 id="join-room-title">Entrar em sala</h2>
+        <form id="join-room" class="room-form">
+          <label>Código da sala<input name="code" maxlength="6" minlength="6" value="${escape(invite)}" autocapitalize="characters" spellcheck="false" required autocomplete="off"></label>
+          <label>Nome do seu time<input name="name" maxlength="24" required autocomplete="off"></label>
+          <button type="submit" class="button primary">Entrar em sala</button>
+        </form>
+      </section>`;
+    return `<h1 class="visually-hidden">Jogar online</h1><div class="online-forms">${invite ? join + create : create + join}</div>`;
+  }
+
+  function roomHeader() {
+    if (!room) return '';
+    return `<section class="panel room-header" aria-label="Informações da sala"><div><strong>Sala ${room.code}</strong>
+      <span>${teamName(room.members[room.me.id])}${room.me.host ? ' · Anfitrião' : ''}</span></div>
+      ${button('Sair da sala', 'leave-room', { style: 'secondary' })}</section>`;
+  }
+
+  function showRoomStatus() {
+    const status = app.querySelector('#online-status');
+    const message = roomError || connectionError;
+    if (status && status.textContent !== message) status.textContent = message;
+  }
+
+  function updateRoom(next) {
+    if (!next || (room && room.version >= next.version)) return;
+    const previous = room;
+    room = next;
+    if (!inOnlineMode()) return;
+    const before = previous?.game;
+    if (before?.phase === 'league' && next.game?.phase === 'league' && before.matchIndex === next.game.matchIndex) {
+      state = next.game;
+      const oldMatch = before.fixtures[before.matchIndex];
+      const match = state.fixtures[state.matchIndex];
+      const clockChanged = (previous.clock.nextAt === null) !== (next.clock.nextAt === null);
+      refreshMatch(clockChanged || previous.clock.speed !== next.clock.speed || oldMatch.done !== match.done,
+        clockChanged || oldMatch.events.length !== match.events.length || oldMatch.done !== match.done);
+      announceMatch(match, oldMatch.events.length, oldMatch.done);
+      if (dialog.open && dialog.querySelector('.table-wrap') && !oldMatch.done && match.done) openDialog('Classificação', tableView());
+      return;
+    }
+    if (before?.phase === 'lineups' && next.game?.phase === 'lineups') {
+      state = next.game;
+      for (const team of state.teams) {
+        if (JSON.stringify(before.teams[team.id].roster) === JSON.stringify(team.roster)) continue;
+        const card = app.querySelector(`[data-lineup-team="${team.id}"]`);
+        const focused = card.contains(document.activeElement);
+        const role = focused && document.activeElement.dataset.role;
+        card.outerHTML = lineupCard(team);
+        if (focused) {
+          app.querySelector(`[data-lineup="${team.id}"][data-role="${role || game.positions[0]}"]`).focus({ preventScroll: true });
+        }
+      }
+      const startButton = app.querySelector('[data-action="start-league"]');
+      if (startButton) startButton.disabled = state.teams.some(team => game.emptySlots(team).length);
+      return;
+    }
+    if (dialog.open && dialog.querySelector('.table-wrap')) dialog.close();
+    render(!previous || before?.phase !== next.game?.phase);
+  }
+
+  function forgetRoom(message = '') {
+    clearTimeout(pollTimer);
+    roomSession = null;
+    room = undefined;
+    online.remember(null);
+    connectionError = '';
+    roomError = message;
+    if (inOnlineMode()) render(true);
+  }
+
+  function scheduleRoomPoll(delay = 0) {
+    clearTimeout(pollTimer);
+    if (inOnlineMode() && roomSession) pollTimer = setTimeout(pollRoom, delay);
+  }
+
+  async function pollRoom() {
+    if (pending || polling) {
+      scheduleRoomPoll(900);
+      return;
+    }
+    const session = roomSession;
+    if (!session || !inOnlineMode()) return;
+    polling = true;
+    try {
+      const result = await online.request({ op: 'state', version: room?.version }, session);
+      if (roomSession !== session) return;
+      connectionError = '';
+      updateRoom(result.room);
+      showRoomStatus();
+    } catch (error) {
+      if (roomSession !== session) return;
+      if ([403, 404].includes(error.status)) forgetRoom(error.message);
+      else {
+        connectionError = 'Conexão com a sala interrompida. Tentando reconectar…';
+        showRoomStatus();
+      }
+    } finally {
+      polling = false;
+      scheduleRoomPoll(connectionError ? 3000 : room?.game?.phase === 'results' ? 4000 : 900);
+    }
+  }
+
+  async function sendRoomRequest(data) {
+    if (pending) return;
+    pending = true;
+    const session = roomSession;
+    roomError = '';
+    showRoomStatus();
+    try {
+      const result = await online.request(data, session);
+      if (session !== roomSession) return;
+      connectionError = '';
+      if (result.token) {
+        roomSession = { code: result.room.code, token: result.token };
+        online.remember(roomSession);
+      }
+      if (data.op === 'leave') forgetRoom();
+      else updateRoom(result.room);
+    } catch (error) {
+      if (session !== roomSession) return;
+      if (session && error.status === 404) forgetRoom(error.message);
+      else {
+        roomError = error.name === 'TimeoutError' ? 'A sala demorou a responder. Tente novamente.' : error.message;
+        if (data.action === 'lineup' && inOnlineMode()) {
+          const select = app.querySelector(`[data-lineup="${room.me.id}"][data-role="${data.role}"]`);
+          if (select) select.value = room.game.teams[room.me.id].roster[data.role]?.player ?? '';
+        }
+        updateRoom(error.room);
+      }
+    } finally {
+      pending = false;
+      showRoomStatus();
+      scheduleRoomPoll(900);
+    }
+  }
+
+  function roomAction(action, options = {}) {
+    if (!room) return;
+    const revision = ['lineup', 'suggest'].includes(action) ? room.me.lineupRevision : room.revision;
+    return sendRoomRequest({ op: 'action', action, revision, ...options });
   }
 
   function setupPage() {
@@ -222,47 +402,48 @@
   function saleDetails(sale, teams, finalLot) {
     const team = teams[sale.team];
     return `<div class="bid-content"><div class="bid-label">${icon('check')} Arrematado</div><h2>${teamName(team)}</h2><p>Atleta adicionado ao elenco.</p><div class="bid-amount"><span>Valor da compra</span><strong>${money(sale.price)}</strong></div>
-      ${button(finalLot ? 'Fechar elencos' : 'Sortear próximo atleta', 'next-lot', { after: 'arrow' })}</div>`;
+      ${canManage() ? button(finalLot ? 'Fechar elencos' : 'Sortear próximo atleta', 'next-lot', { after: 'arrow' }) : '<p>Aguarde o anfitrião avançar o leilão.</p>'}</div>`;
   }
 
   function liveBid(lot, dealer, team) {
     const min = (lot.bid?.price ?? 0) + 1;
     const max = game.maxBid(team);
-    const canSkip = game.canSkip(state, team.id);
+    const canSkip = inOnlineMode() ? room.canSkip : game.canSkip(state, team.id);
     const secondary = lot.bid ? button('Passar', 'pass', { style: 'secondary' })
       : button('Pular atleta', 'skip', { style: 'secondary', disabled: !canSkip });
     const openingNote = game.skipsLeft(team) && !canSkip ? 'Este atleta é necessário para fechar os elencos.' : '';
     return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · abertura do lance'}</p>
       <h2>${teamName(team)}, sua vez</h2>
       <div class="bid-amount"><span>${lot.bid ? `Maior lance · ${teamName(state.teams[lot.bid.team])}` : 'Lance inicial'}</span><strong>${money(lot.bid?.price ?? 1)}</strong></div>
-      <form id="bid-form"><div class="bid-fields"><label>Seu lance (R$)<input id="bid-value" name="bid" type="number" min="${min}" max="${max}" step="1" value="${min}" required inputmode="numeric"></label></div>
+      ${canControl(team.id) ? `<form id="bid-form"><div class="bid-fields"><label>Seu lance (R$)<input id="bid-value" name="bid" type="number" min="${min}" max="${max}" step="1" value="${min}" required inputmode="numeric"></label></div>
       <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.${!lot.bid && openingNote ? ` ${openingNote}` : ''}</p>
-      <div class="bid-buttons">${secondary}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
+      <div class="bid-buttons">${secondary}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form>` : '<p class="bid-note">Aguarde sua vez de jogar.</p>'}</div>`;
   }
 
   function lineupsPage() {
     const forced = state.sales.filter(sale => sale.forced);
     const incomplete = state.teams.some(team => game.emptySlots(team).length);
-    return `${pageTitle('Escalação', 'Monte os quintetos', 'Escolha livremente quem joga em cada posição. Para trocar dois atletas, selecione um deles na posição do outro.', button('Sortear confrontos', 'start-league', { after: 'arrow', disabled: incomplete }))}
+    return `${pageTitle('Escalação', 'Monte os quintetos', 'Escolha livremente quem joga em cada posição. Para trocar dois atletas, selecione um deles na posição do outro.', canManage() ? button('Sortear confrontos', 'start-league', { after: 'arrow', disabled: incomplete }) : '')}
       <div class="roster-grid lineup-grid">${state.teams.map(lineupCard).join('')}</div>
       ${forced.length ? `<section class="panel closing-panel"><h2>Compras obrigatórias</h2><p>Estes atletas completaram os elencos por ${money(1)} cada.</p><ul>${forced.map(sale => `<li><span>${teamName(state.teams[sale.team])}</span><strong>${players[sale.player].name}</strong></li>`).join('')}</ul></section>` : ''}`;
   }
 
   function lineupCard(team) {
     const empty = game.emptySlots(team).length;
-    return `<article class="roster-card expanded" style="${teamStyle(team)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
+    const own = canControl(team.id);
+    return `<article class="roster-card expanded" data-lineup-team="${team.id}" style="${teamStyle(team)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
       <div class="lineup-fields">${game.positions.map(role => {
         const pick = team.roster[role];
-        return `<label><span>${game.roles[role]}</span><div class="lineup-select">${pick ? portrait(players[pick.player]) : '<span class="empty-portrait" aria-hidden="true"></span>'}<select data-lineup="${team.id}" data-role="${role}" aria-label="${game.roles[role]} de ${teamName(team)}"><option value="">Selecione um atleta</option>${team.picks.map(({ player }) => `<option value="${player}" ${pick?.player === player ? 'selected' : ''}>${players[player].name}</option>`).join('')}</select></div></label>`;
+        return `<label><span>${game.roles[role]}</span><div class="lineup-select">${pick ? portrait(players[pick.player]) : '<span class="empty-portrait" aria-hidden="true"></span>'}<select data-lineup="${team.id}" data-role="${role}" aria-label="${game.roles[role]} de ${teamName(team)}" ${own ? '' : 'disabled'}><option value="">Selecione um atleta</option>${team.picks.map(({ player }) => `<option value="${player}" ${pick?.player === player ? 'selected' : ''}>${players[player].name}</option>`).join('')}</select></div></label>`;
       }).join('')}</div>
-      <button class="button secondary suggest-button" type="button" data-action="suggest" data-team="${team.id}" ${empty ? '' : 'disabled'}>Sugerir escalação</button>
+      ${own ? `<button class="button secondary suggest-button" type="button" data-action="suggest" data-team="${team.id}" ${empty ? '' : 'disabled'}>Sugerir escalação</button>` : ''}
     </article>`;
   }
 
   function matchStatus(match) {
     if (match.done) return 'Fim de jogo';
-    if (!match.minute && !timer) return 'Pré-jogo';
-    if (!timer) return 'Pausado';
+    if (!match.minute && !matchRunning()) return 'Pré-jogo';
+    if (!matchRunning()) return 'Pausado';
     return match.minute < 20 ? '1º tempo' : match.minute === 20 ? 'Intervalo' : '2º tempo';
   }
 
@@ -320,16 +501,22 @@
   }
 
   function matchControls(match) {
+    if (!canManage()) {
+      if (!match.done && matchRunning()) return '<p>Partida ao vivo</p>';
+      return `<p>${match.done ? 'Aguarde o anfitrião avançar.' : 'Aguarde o anfitrião iniciar ou retomar a partida.'}</p>`;
+    }
     if (match.done) return button(state.matchIndex + 1 === state.fixtures.length ? 'Ver classificação final' : 'Próxima partida', 'next-match', { after: 'arrow' });
-    return `<div class="speed-controls" aria-label="Velocidade da simulação">${[1, 2, 4].map(value => `<button type="button" data-action="speed" data-speed="${value}" aria-pressed="${speed === value}">${value}×</button>`).join('')}</div>
-      ${button(timer ? 'Pausar' : match.minute ? 'Continuar partida' : 'Iniciar partida', 'play', { before: timer ? 'pause' : 'play' })}`;
+    const running = matchRunning();
+    const currentSpeed = inOnlineMode() ? room.clock.speed : speed;
+    return `<div class="speed-controls" aria-label="Velocidade da simulação">${[1, 2, 4].map(value => `<button type="button" data-action="speed" data-speed="${value}" aria-pressed="${currentSpeed === value}">${value}×</button>`).join('')}</div>
+      ${button(running ? 'Pausar' : match.minute ? 'Continuar partida' : 'Iniciar partida', 'play', { before: running ? 'pause' : 'play' })}`;
   }
 
   const eventNames = { goal: 'Gol', yellow: 'Cartão amarelo', red: 'Cartão vermelho', save: 'Defesa', shot: 'Chute para fora' };
 
   function eventsView(match) {
     const events = [...match.events].reverse();
-    if (match.minute || timer || match.done) events.push({ minute: 0, type: 'start' });
+    if (match.minute || matchRunning() || match.done) events.push({ minute: 0, type: 'start' });
     if (match.done) events.unshift({ minute: game.duration, type: 'end' });
     return events.map(event => {
       const comment = { start: 'A bola rolou', half: 'Fim do primeiro tempo', end: 'Apito final' }[event.type];
@@ -350,7 +537,7 @@
     const rows = game.standings(state);
     const winners = rows.filter(row => !game.compareStandings(rows[0], row));
     const title = winners.map(row => teamName(row.team)).join(' · ');
-    return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.', button('Novo campeonato', 'restart', { style: 'secondary', after: 'arrow' }))}
+    return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.', inOnlineMode() ? '' : button('Novo campeonato', 'restart', { style: 'secondary', after: 'arrow' }))}
       <section class="champion"><span>${icon('trophy')}</span><div><p>${winners.length === 1 ? 'CAMPEÃO' : 'CAMPEÕES · TÍTULO COMPARTILHADO'}</p><h2>${title}</h2><div>${winners[0].points} ${winners[0].points === 1 ? 'ponto' : 'pontos'}</div></div></section>
       <div class="league-grid results-grid"><section class="panel table-panel"><h2>Tabela da liga</h2>${tableView()}</section><section class="panel match-list"><h2>Resultados</h2>${fixtureList()}</section></div>`;
   }
@@ -372,15 +559,16 @@
   function render(focus = false) {
     const hash = location.hash;
     const local = hash === '#local';
-    steps.hidden = !local;
+    const onlineMode = inOnlineMode();
+    state = onlineMode ? room?.game : localState;
+    steps.hidden = !local && !(onlineMode && state);
     document.querySelector('#restart-session').hidden = !local || !state || state.phase === 'results';
-    let view = hash === '#online' ? onlinePage : modePage;
-    if (local) {
-      renderSteps();
-      view = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase] ?? setupPage;
-    }
-    const backLink = local ? `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>` : '';
-    app.innerHTML = backLink + view();
+    if (!steps.hidden) renderSteps();
+    const gameView = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase];
+    const view = local ? gameView ?? setupPage : onlineMode ? gameView ?? onlinePage : modePage;
+    const backLink = local || onlineMode ? `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>` : '';
+    app.innerHTML = backLink + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
+    if (onlineMode) showRoomStatus();
     if (focus) {
       app.focus({ preventScroll: true });
       window.scrollTo(0, 0);
@@ -399,9 +587,12 @@
     }
     if (refreshControls) {
       const controls = document.querySelector('#match-controls');
-      const hadFocus = controls.contains(document.activeElement);
+      const focused = controls.contains(document.activeElement) ? document.activeElement.dataset : null;
       controls.innerHTML = matchControls(match);
-      if (match.done && hadFocus) controls.querySelector('button').focus();
+      if (focused) {
+        const selector = focused.speed ? `[data-speed="${focused.speed}"]` : `[data-action="${focused.action}"]`;
+        (controls.querySelector(selector) ?? controls.querySelector('button'))?.focus();
+      }
     }
     if (match.done) document.querySelector('.match-list').innerHTML = `<h2>Confrontos</h2>${fixtureList()}`;
   }
@@ -420,13 +611,16 @@
       if (match.done) stopTimer();
       save();
       refreshMatch(match.done, match.done || eventCount !== match.events.length);
-      const event = match.events.slice(eventCount).find(({ type }) => ['goal', 'yellow', 'red'].includes(type));
-      if (match.done || event) {
-        const assistant = event?.assistant != null ? ` Assistência de ${players[event.assistant].name}.` : '';
-        const message = match.done ? `Fim de jogo. Placar de ${match.score.join(' a ')}.` : `${eventNames[event.type]} de ${players[event.player].name}.${assistant} Placar de ${match.score.join(' a ')}.`;
-        document.querySelector('#match-announcement').textContent = message;
-      }
+      announceMatch(match, eventCount);
     }, 700 / speed);
+  }
+
+  function announceMatch(match, eventCount, wasDone = false) {
+    const event = match.events.slice(eventCount).find(({ type }) => ['goal', 'yellow', 'red'].includes(type));
+    if ((!match.done || wasDone) && !event) return;
+    const assistant = event?.assistant != null ? ` Assistência de ${players[event.assistant].name}.` : '';
+    const message = match.done ? `Fim de jogo. Placar de ${match.score.join(' a ')}.` : `${eventNames[event.type]} de ${players[event.player].name}.${assistant} Placar de ${match.score.join(' a ')}.`;
+    document.querySelector('#match-announcement').textContent = message;
   }
 
   function confirmRestart() {
@@ -448,6 +642,29 @@
   }
 
   const actions = {
+    'forget-room'() { forgetRoom(); },
+    'leave-room'() {
+      const warning = room.game ? 'Esta vaga fica reservada durante o campeonato. Use Voltar aos modos se quiser retornar à sala nesta aba.'
+        : room.me.host ? 'Ao sair, você vai encerrar esta sala para todos.' : 'Sua vaga será liberada para outro jogador.';
+      openDialog('Sair da sala?', `<p>${warning}</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Cancelar</button></form>${button('Sair da sala', 'confirm-leave-room')}</div>`);
+    },
+    'confirm-leave-room'() {
+      dialog.close();
+      if (room?.game) forgetRoom();
+      else if (room) sendRoomRequest({ op: 'leave' });
+    },
+    async 'copy-invite'() {
+      const url = new URL(location.href);
+      url.searchParams.set('sala', room.code);
+      try {
+        await navigator.clipboard.writeText(url.href);
+        roomError = 'Link do convite copiado.';
+        showRoomStatus();
+      } catch {
+        openDialog('Link do convite', `<input class="invite-link" aria-label="Link do convite" value="${escape(url.href)}" readonly>`);
+        dialog.querySelector('input').select();
+      }
+    },
     'open-colors': openColors,
     'pick-color'(target) {
       const id = Number(target.dataset.colorTeam);
@@ -528,10 +745,18 @@
     if (location.hash !== '#local') stopTimer();
     if (dialog.open) dialog.close();
     render(true);
+    scheduleRoomPoll();
   });
+  const roomActions = ['start', 'skip', 'pass', 'next-lot', 'suggest', 'start-league', 'next-match', 'play', 'speed'];
   document.addEventListener('click', event => {
     const target = event.target.closest('[data-action]');
-    if (target) actions[target.dataset.action]?.(target);
+    if (!target) return;
+    const { action } = target.dataset;
+    if (inOnlineMode() && roomActions.includes(action)) {
+      roomAction(action, action === 'speed' ? { value: Number(target.dataset.speed) } : {});
+    } else {
+      actions[action]?.(target);
+    }
   });
 
   app.addEventListener('input', event => {
@@ -549,6 +774,11 @@
     if (target.matches('[data-lineup]')) {
       const { lineup, role } = target.dataset;
       const player = target.value === '' ? null : Number(target.value);
+      if (inOnlineMode()) {
+        if (pending) target.value = state.teams[lineup].roster[role]?.player ?? '';
+        else roomAction('lineup', { role, value: player });
+        return;
+      }
       if (game.setPosition(state, state.teams[Number(lineup)], role, player)) {
         save();
         render();
@@ -559,7 +789,15 @@
 
   app.addEventListener('submit', event => {
     event.preventDefault();
-    if (event.target.id === 'setup-form') {
+    if (event.target.id === 'create-room' || event.target.id === 'join-room') {
+      const data = new FormData(event.target);
+      const submit = event.submitter;
+      if (submit) submit.disabled = true;
+      const request = event.target.id === 'create-room'
+        ? { op: 'create', name: data.get('name'), limit: Number(data.get('limit')), classes: data.getAll('classes') }
+        : { op: 'join', name: data.get('name'), code: data.get('code').trim().toUpperCase() };
+      sendRoomRequest(request).finally(() => { if (submit) submit.disabled = false; });
+    } else if (event.target.id === 'setup-form') {
       const teamNames = names.slice(0, count).map((name, index) => name.trim() || `Time ${index + 1}`);
       if (new Set(teamNames.map(name => name.toLocaleLowerCase('pt-BR'))).size !== count) {
         const error = document.querySelector('#setup-error');
@@ -579,6 +817,10 @@
       render(true);
     } else if (event.target.id === 'bid-form') {
       const data = new FormData(event.target);
+      if (inOnlineMode()) {
+        roomAction('bid', { value: Number(data.get('bid')) });
+        return;
+      }
       if (game.bid(state, state.lot.turn, Number(data.get('bid')))) {
         save();
         render(true);
@@ -587,4 +829,5 @@
   });
 
   render();
+  scheduleRoomPoll();
 })();

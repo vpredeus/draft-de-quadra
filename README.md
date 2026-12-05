@@ -20,7 +20,7 @@ A sala aceita de dois a quatro jogadores por código ou link. Na espera, cada jo
 
 Cada jogador dá lances na sua vez e confirma a própria escalação. O anfitrião sorteia os confrontos depois dessas confirmações e conduz a simulação. A lista de jogadores fica disponível durante o campeonato. Se o anfitrião sair da sala, o próximo jogador que entrou assume. Um time cujo jogador sai durante o campeonato continua no sorteio de confrontos, com lance mínimo nas aberturas, passes nas disputas e escalação automática.
 
-No campeonato, **Cancelar partida** abre uma votação. Todos os jogadores da sala precisam aprovar para voltar à espera. Ao terminar a última partida, todos voltam à mesma sala automaticamente e podem consultar a classificação anterior ou marcar que estão prontos para outro campeonato.
+No campeonato, **Cancelar partida** abre uma votação. Todos os jogadores da sala precisam aprovar para voltar à espera. Ao terminar a última partida, o jogo mostra a classificação final para todos. Cada jogador usa **Voltar à sala** para retornar à espera, onde pode consultar a classificação anterior ou marcar que está pronto para outro campeonato.
 
 Recarregar a página na mesma aba recupera seu time. A sala expira após 24 horas sem alterações. A simulação tem um relógio compartilhado, e os navegadores consultam o servidor a cada segundo enquanto a sala está aberta.
 

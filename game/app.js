@@ -562,12 +562,16 @@
     const onlineMode = inOnlineMode();
     state = onlineMode ? room?.game : localState;
     steps.hidden = !local && !(onlineMode && state);
-    document.querySelector('#restart-session').hidden = !local || !state || state.phase === 'results';
     if (!steps.hidden) renderSteps();
     const gameView = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase];
     const view = local ? gameView ?? setupPage : onlineMode ? gameView ?? onlinePage : modePage;
-    const backLink = local || onlineMode ? `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>` : '';
-    app.innerHTML = backLink + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
+    let navigation = '';
+    if (local && state && state.phase !== 'results') {
+      navigation = '<button class="back-to-modes" type="button" data-action="restart">Cancelar partida</button>';
+    } else if (local || onlineMode) {
+      navigation = `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>`;
+    }
+    app.innerHTML = navigation + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
     if (onlineMode) showRoomStatus();
     if (focus) {
       app.focus({ preventScroll: true });
@@ -629,7 +633,7 @@
       reset();
       return;
     }
-    openDialog('Começar outra sessão?', `<p>O progresso deste campeonato será apagado deste aparelho.</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Continuar jogando</button></form>${button('Encerrar sessão', 'restart-confirm')}</div>`);
+    openDialog('Cancelar partida?', `<p>O progresso deste campeonato será apagado deste aparelho.</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Continuar jogando</button></form>${button('Cancelar partida', 'restart-confirm')}</div>`);
   }
 
   function reset() {

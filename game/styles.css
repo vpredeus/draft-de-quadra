@@ -158,8 +158,6 @@ input, select { min-width: 0; }
 .guide-card p { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .site-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 29px; min-height: 59px; border-top: 1px solid #dbe3d6; color: #59665b; font-size: 11px; }
 .footer-brand { color: #364f40; font-weight: 800; letter-spacing: .09em; }
-.footer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px 10px; }
-#restart-session { padding: 4px 0; border: 0; color: #405e48; background: transparent; font-size: inherit; font-weight: 800; text-decoration: underline; }
 
 .page-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 17px; margin-bottom: 20px; }
 .page-title h1 { margin: 5px 0 3px; font: italic 800 clamp(49px, 6.4vw, 77px)/.92 var(--display); text-transform: uppercase; }

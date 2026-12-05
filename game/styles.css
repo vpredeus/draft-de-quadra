@@ -318,6 +318,7 @@ input, select { min-width: 0; }
 .champion h2 { color: var(--lime); font: italic 800 clamp(40px, 6vw, 67px)/.95 var(--display); margin: 3px 0 5px; text-transform: uppercase; overflow-wrap: anywhere; }
 .champion p { font-size: 11px; font-weight: 800; letter-spacing: .11em; }
 .results-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.results-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 .table-wrap { overflow-x: auto; margin-top: 11px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 7px 5px; text-align: center; border-bottom: 1px solid var(--line); }

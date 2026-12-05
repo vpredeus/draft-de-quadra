@@ -250,7 +250,7 @@
       return;
     }
     if (dialog.open && (before?.phase !== next.game?.phase || !sameGame)) dialog.close();
-    if (!next.game && before) roomError = next.lastGame ? 'Campeonato encerrado. A classificação está disponível na sala.' : 'Partida cancelada por votação.';
+    if (!next.game && before) roomError = next.lastGame ? '' : 'Partida cancelada por votação.';
     render(!previous || before?.phase !== next.game?.phase);
   }
 
@@ -307,7 +307,7 @@
       if (session !== roomSession) return;
       connectionError = '';
       if (result.token) {
-        roomSession = { code: result.room.code, token: result.token };
+        roomSession = { code: result.room.code, token: result.token, dismissedGameId: result.room.gameId };
         online.remember(roomSession);
       }
       if (data.op === 'leave') forgetRoom();
@@ -576,7 +576,8 @@
     const title = winners.map(row => teamName(row.team)).join(' · ');
     return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.')}
       <section class="champion"><span>${icon('trophy')}</span><div><p>${winners.length === 1 ? 'CAMPEÃO' : 'CAMPEÕES · TÍTULO COMPARTILHADO'}</p><h2>${title}</h2><div>${winners[0].points} ${winners[0].points === 1 ? 'ponto' : 'pontos'}</div></div></section>
-      <div class="league-grid results-grid"><section class="panel table-panel"><h2>Tabela da liga</h2>${tableView()}</section><section class="panel match-list"><h2>Resultados</h2>${fixtureList()}</section></div>`;
+      <div class="league-grid results-grid"><section class="panel table-panel"><h2>Tabela da liga</h2>${tableView()}</section><section class="panel match-list"><h2>Resultados</h2>${fixtureList()}</section></div>
+      ${inOnlineMode() ? `<div class="results-actions">${button('Voltar à sala', 'back-to-room', { after: 'arrow' })}</div>` : ''}`;
   }
 
   function openDialog(title, content) {
@@ -597,7 +598,8 @@
     const hash = location.hash;
     const local = hash === '#local';
     const onlineMode = inOnlineMode();
-    state = onlineMode ? room?.game : localState;
+    const showOnlineResults = onlineMode && room?.lastGame && !room.game && roomSession?.dismissedGameId !== room.gameId;
+    state = onlineMode ? (showOnlineResults ? room.lastGame : room?.game) : localState;
     steps.hidden = !local && !(onlineMode && state);
     if (!steps.hidden) renderSteps();
     const gameView = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase];
@@ -605,10 +607,11 @@
     let navigation = '';
     if (local && state) {
       navigation = '<button class="back-to-modes" type="button" data-action="restart">Cancelar partida</button>';
-    } else if (local || onlineMode) {
+    } else if (local || (onlineMode && !showOnlineResults)) {
       navigation = `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>`;
     }
-    app.innerHTML = navigation + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
+    const roomStatus = onlineMode ? `${showOnlineResults ? '' : roomHeader()}<p id="online-status" class="online-status" role="status"></p>` : '';
+    app.innerHTML = navigation + roomStatus + view();
     if (onlineMode) showRoomStatus();
     if (focus) {
       app.focus({ preventScroll: true });
@@ -698,6 +701,11 @@
       </form>`);
     },
     'lineup-ready'() { roomAction('lineup-ready', { value: !ownMember().lineupReady }); },
+    'back-to-room'() {
+      roomSession.dismissedGameId = room.gameId;
+      online.remember(roomSession);
+      render(true);
+    },
     'last-results'() {
       openDialog('Classificação anterior', tableView(room.lastGame) + `<h3>Resultados</h3>${fixtureList(room.lastGame)}`);
     },

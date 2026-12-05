@@ -1,0 +1,480 @@
+(() => {
+  const game = globalThis.DraftGame;
+  const players = globalThis.DraftPlayers;
+  const app = document.querySelector('#app');
+  const dialog = document.querySelector('#dialog');
+  const steps = document.querySelector('#steps');
+  const storageKey = 'draft-de-quadra-v1';
+  const colors = ['#226347', '#a34436', '#4b55a0', '#89641b'];
+  const colorWash = ['#e3f2e9', '#f7e8e1', '#e9eafa', '#f9eed7'];
+  const glyphs = {
+    mark: '<path d="M2.5 19.5 10 4.5h5l-7.5 15z" fill="currentColor" stroke="none"/><path d="m11 19.5 7.5-15h3L14 19.5z" fill="currentColor" stroke="none"/>',
+    arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+    ball: '<circle cx="12" cy="12" r="9"/><path d="m12 8 4 3-1.5 4.5h-5L8 11l4-3Zm0 0V3m4 8 4.6-1.5m-6.1 6 2.8 3.8m-7.8-3.8-2.8 3.8M8 11 3.4 9.5"/>',
+    assist: '<path d="M4 18 17 5m-7 0h7v7M4 12v6h6"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.2 9.1a2.8 2.8 0 0 1 5.6 0c0 1.8-2.8 2-2.8 4m0 3.5h.01"/>',
+    users: '<circle cx="9" cy="7" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-14a3 3 0 0 1 0 6m4 8v-2a4 4 0 0 0-3-3.9"/>',
+    wallet: '<path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v3h-5a1.5 1.5 0 1 1 0-3h5m-2 3v3a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7"/>',
+    gavel: '<path d="m14 12-8 8a1.4 1.4 0 0 1-2-2l8-8m-3-3 3-3 7 7-3 3-7-7Zm-1 1-2-2 5-5 2 2m2 12 2 2 5-5-2-2m-8 12h9"/>',
+    shirt: '<path d="m8 4-5 3-2 5 4 2 2-3v9h10v-9l2 3 4-2-2-5-5-3a4 4 0 0 1-8 0Z"/>',
+    trophy: '<path d="M8 3h8v8a4 4 0 0 1-8 0V3Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 4v5m-4 1h8"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    play: '<path d="m8 5 11 7-11 7z"/>',
+    pause: '<path d="M9 5v14m6-14v14"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+  };
+
+  const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[name]}</svg>`;
+  const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const money = value => `R$ ${value}`;
+  const button = (label, action, options = {}) => `<button type="button" class="button ${options.style ?? 'primary'}" data-action="${action}" ${options.disabled ? 'disabled' : ''}>${options.before ? icon(options.before) : ''}<span>${label}</span>${options.after ? icon(options.after) : ''}</button>`;
+  const teamStyle = id => `--team:${colors[id]};--team-wash:${colorWash[id]}`;
+  const badge = team => `<span class="team-badge" style="${teamStyle(team.id)}" aria-hidden="true">${escape(team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'))}</span>`;
+  const teamName = team => escape(team.name);
+  const portrait = (player, className = '') => `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
+
+  let state = restore();
+  let count = 3;
+  const names = ['Time 1', 'Time 2', 'Time 3', 'Time 4'];
+  const eras = new Set(['Atual', 'Lenda']);
+  let timer;
+  let speed = 1;
+
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (!saved?.teams || !['auction', 'lineups', 'league', 'results'].includes(saved.phase)) return null;
+      for (const team of saved.teams) {
+        if (team.picks) continue;
+        team.picks = saved.sales.filter(sale => sale.team === team.id);
+        if (saved.phase === 'auction') team.roster = {};
+      }
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  function save() {
+    try {
+      if (state) localStorage.setItem(storageKey, JSON.stringify(state));
+      else localStorage.removeItem(storageKey);
+    } catch {
+      // A sessão continua em memória se o navegador bloquear o armazenamento.
+    }
+  }
+
+  function renderSteps() {
+    const current = { auction: 1, lineups: 2, league: 3, results: 3 }[state?.phase] ?? 0;
+    steps.innerHTML = `<ol>${['Preparação', 'Leilão', 'Escalação', 'Campeonato'].map((label, index) => `<li ${index === current ? 'aria-current="step" class="active"' : index < current ? 'class="past"' : ''}><span>${index < current ? icon('check') : `0${index + 1}`}</span>${label}</li>`).join('')}</ol>`;
+  }
+
+  function setupPage() {
+    return `<div class="setup-grid">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-content">
+          <p class="hero-label"><span></span> LEILÃO DE FUTSAL</p>
+          <h1 id="hero-title">MONTE O TIME.<br><em>DOMINE A<br> QUADRA.</em></h1>
+          <p class="hero-description">Dê lances em craques de todas as eras, escale seu quinteto e dispute o título com seus amigos.</p>
+          <div class="hero-stats"><span>${icon('wallet')} R$ 20 por time</span><span>${icon('shirt')} 5 por equipe</span></div>
+        </div>
+      </section>
+      <section class="panel setup" aria-labelledby="setup-title">
+        <div class="setup-intro">
+          <span class="feature-icon">${icon('users')}</span>
+          <h2 id="setup-title">Criar campeonato</h2>
+          <p>Adicione os times para começar o sorteio.</p>
+        </div>
+        <form id="setup-form">
+          <fieldset class="count-field">
+            <legend>Quantidade de times</legend>
+            <div class="segmented">${[2, 3, 4].map(number => `<button type="button" aria-pressed="${count === number}" data-action="count" data-count="${number}">${number} times</button>`).join('')}</div>
+          </fieldset>
+          <div class="name-fields">${names.slice(0, count).map((name, index) => `<label class="name-field"><span class="name-label" style="${teamStyle(index)}"><span class="team-dot"></span>Time ${index + 1}</span><input data-team="${index}" aria-label="Nome do time ${index + 1}" name="team-${index}" maxlength="24" value="${escape(name)}" placeholder="Nome do time" autocomplete="off"></label>`).join('')}</div>
+          <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${[['Atual', 'Atuais'], ['Lenda', 'Lendas']].map(([value, label]) => `<label><input type="checkbox" value="${value}" data-era ${eras.has(value) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
+          <p class="form-error" id="setup-error" role="alert" hidden></p>
+          <p class="setup-note" id="setup-note" aria-live="polite">${poolMessage()}</p>
+          <button class="button primary setup-submit" type="submit" ${eras.size ? '' : 'disabled'}><span>Começar leilão</span>${icon('arrow')}</button>
+        </form>
+      </section>
+    </div>
+    <section class="game-guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">Da mesa à quadra</h2>
+      <div class="guide-grid">
+        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou mais. Os outros times podem aumentar o lance ou passar.')}
+        ${guideCard('shirt', 'Escale os cinco', 'Compre os atletas e distribua as posições após o leilão. As vagas restantes custam R$ 1 cada.')}
+        ${guideCard('trophy', 'Dispute o título', 'Veja gols, cartões e defesas ao vivo na simulação. Cada time enfrenta todos os demais.')}
+      </div>
+    </section>`;
+  }
+
+  function poolMessage() {
+    const size = game.poolSize(count, [...eras]);
+    return `${icon('ball')} ${size ? `${size} atletas no sorteio · Jogadas no mesmo aparelho` : 'Marque pelo menos uma classe para começar.'}`;
+  }
+
+  function guideCard(symbol, title, description) {
+    return `<article class="guide-card"><span class="feature-icon">${icon(symbol)}</span><div><h3>${title}</h3><p>${description}</p></div></article>`;
+  }
+
+  function pageTitle(label, title, detail, extra = '') {
+    return `<div class="page-title"><div><p class="eyebrow"><span></span>${label}</p><h1>${title}</h1><p>${detail}</p></div>${extra}</div>`;
+  }
+
+  function rosterHeader(team, status) {
+    return `<div class="roster-head">${badge(team)}<div><h3>${teamName(team)}</h3><span>${status}</span></div><strong>${money(team.balance)}</strong></div>`;
+  }
+
+  function rosterCard(team) {
+    return `<article class="roster-card" style="${teamStyle(team.id)}">${rosterHeader(team, `${team.picks.length}/5 comprados`)}
+      <ul>${team.picks.map(pick => `<li>${portrait(players[pick.player])}<span>${players[pick.player].name}</span><small>${money(pick.price)}</small></li>`).join('') || '<li class="roster-empty">Nenhum atleta comprado</li>'}</ul></article>`;
+  }
+
+  function auctionPage() {
+    const { cursor, auctionLimit, lot, teams } = state;
+    const player = players[state.deck[cursor]];
+    const dealer = teams[lot.dealer];
+    const progress = 100 * (cursor + 1) / auctionLimit;
+    return `${pageTitle('Leilão', 'Quem dá mais?', 'Um craque por vez. Confira seu saldo antes de dar o lance.', `<div class="lot-count"><span>LOTE</span><strong>${cursor + 1}<small> / ${auctionLimit}</small></strong></div>`)}
+      <div class="stage-progress" role="progressbar" aria-label="Progresso do leilão" aria-valuenow="${cursor + 1}" aria-valuemin="0" aria-valuemax="${auctionLimit}"><span style="width:${progress}%"></span></div>
+      <div class="auction-grid">
+        <section class="player-panel" aria-label="Atleta sorteado">
+          ${portrait(player, 'auction-portrait')}
+          <div class="player-tags"><span class="era ${player.era === 'Lenda' ? 'legend' : ''}">${player.era}</span></div>
+          <div class="player-rating"><strong>${player.rating}</strong><span>NOTA NO JOGO</span></div>
+          <div class="player-info"><p>${player.country}</p><h2>${player.name}</h2></div>
+        </section>
+        <section class="panel bid-panel" aria-label="Lances e arremate">
+          ${lot.sold ? saleDetails(lot.sold, teams, cursor + 1 >= auctionLimit) : liveBid(lot, dealer, teams[lot.turn])}
+          ${lot.history.length ? `<details class="bid-history"><summary>Histórico de lances (${lot.history.length})</summary><ol>${[...lot.history].reverse().map(entry => `<li><span>${teamName(teams[entry.team])}</span><strong>${entry.passed ? 'Passou' : money(entry.price)}</strong></li>`).join('')}</ol></details>` : ''}
+        </section>
+      </div>
+      <section class="section-block"><h2>Elencos e saldos</h2><div class="roster-grid">${teams.map(team => rosterCard(team)).join('')}</div></section>`;
+  }
+
+  function saleDetails(sale, teams, finalLot) {
+    const team = teams[sale.team];
+    return `<div class="bid-content"><div class="bid-label">${icon('check')} Arrematado</div><h2>${teamName(team)}</h2><p>Atleta adicionado ao elenco.</p><div class="bid-amount"><span>Valor da compra</span><strong>${money(sale.price)}</strong></div>
+      ${button(finalLot ? 'Fechar elencos' : 'Sortear próximo atleta', 'next-lot', { after: 'arrow' })}</div>`;
+  }
+
+  function liveBid(lot, dealer, team) {
+    const min = (lot.bid?.price ?? 0) + 1;
+    const max = game.maxBid(team);
+    return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · lance obrigatório'}</p>
+      <h2>${teamName(team)}, sua vez</h2>
+      <div class="bid-amount"><span>${lot.bid ? `Maior lance · ${teamName(state.teams[lot.bid.team])}` : 'Lance inicial'}</span><strong>${money(lot.bid?.price ?? 1)}</strong></div>
+      <form id="bid-form"><div class="bid-fields"><label>Seu lance (R$)<input id="bid-value" name="bid" type="number" min="${min}" max="${max}" step="1" value="${min}" required inputmode="numeric"></label></div>
+      <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.</p>
+      <div class="bid-buttons">${lot.bid ? button('Passar', 'pass', { style: 'secondary' }) : ''}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
+  }
+
+  function lineupsPage() {
+    const forced = state.sales.filter(sale => sale.forced);
+    const incomplete = state.teams.some(team => game.emptySlots(team).length);
+    return `${pageTitle('Escalação', 'Monte os quintetos', 'Escolha livremente quem joga em cada posição. Para trocar dois atletas, selecione um deles na posição do outro.', button('Sortear confrontos', 'start-league', { after: 'arrow', disabled: incomplete }))}
+      <div class="roster-grid lineup-grid">${state.teams.map(lineupCard).join('')}</div>
+      ${forced.length ? `<section class="panel closing-panel"><h2>Compras obrigatórias</h2><p>Estes atletas completaram os elencos por ${money(1)} cada.</p><ul>${forced.map(sale => `<li><span>${teamName(state.teams[sale.team])}</span><strong>${players[sale.player].name}</strong></li>`).join('')}</ul></section>` : ''}`;
+  }
+
+  function lineupCard(team) {
+    const empty = game.emptySlots(team).length;
+    return `<article class="roster-card expanded" style="${teamStyle(team.id)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
+      <div class="lineup-fields">${game.positions.map(role => {
+        const pick = team.roster[role];
+        return `<label><span>${game.roles[role]}</span><div class="lineup-select">${pick ? portrait(players[pick.player]) : '<span class="empty-portrait" aria-hidden="true"></span>'}<select data-lineup="${team.id}" data-role="${role}" aria-label="${game.roles[role]} de ${teamName(team)}"><option value="">Selecione um atleta</option>${team.picks.map(({ player }) => `<option value="${player}" ${pick?.player === player ? 'selected' : ''}>${players[player].name}</option>`).join('')}</select></div></label>`;
+      }).join('')}</div>
+      <button class="button secondary suggest-button" type="button" data-action="suggest" data-team="${team.id}" ${empty ? '' : 'disabled'}>Sugerir escalação</button>
+    </article>`;
+  }
+
+  function matchStatus(match) {
+    if (match.done) return 'Fim de jogo';
+    if (!match.minute && !timer) return 'Pré-jogo';
+    if (!timer) return 'Pausado';
+    return match.minute < 20 ? '1º tempo' : match.minute === 20 ? 'Intervalo' : '2º tempo';
+  }
+
+  function fixtureList() {
+    return `<ol class="fixture-list">${state.fixtures.map((match, index) => `<li class="${index === state.matchIndex && state.phase === 'league' ? 'current' : ''}"><span>Rodada ${match.round}</span><div><strong>${teamName(state.teams[match.home])}</strong><b>${match.done ? match.score.join(' – ') : '×'}</b><strong>${teamName(state.teams[match.away])}</strong></div></li>`).join('')}</ol>`;
+  }
+
+  function leaguePage() {
+    const match = state.fixtures[state.matchIndex];
+    const teams = [state.teams[match.home], state.teams[match.away]];
+    return `${pageTitle('Campeonato', 'Bola em jogo', `Rodada ${match.round} · Jogo ${state.matchIndex + 1} de ${state.fixtures.length}`, button('Classificação', 'table', { style: 'secondary', before: 'list' }))}
+      <div class="league-live-grid"><section class="score-panel" aria-label="Placar">
+        <p class="match-status" id="match-status">${matchStatus(match)}</p>
+        <div class="scoreboard">${teams.map((team, side) => `<div>${badge(team)}<h2>${teamName(team)}</h2><span id="score-${side}" class="score">${match.score[side]}</span></div>`).join('')}</div>
+        <div class="clock-line"><span id="match-clock">${formatClock(match.minute)}</span><progress id="match-progress" aria-label="Tempo de jogo" value="${match.minute}" max="${game.duration}"></progress><span>40:00</span></div>
+        <div class="match-controls" id="match-controls">${matchControls(match)}</div>
+      </section>
+        <section class="panel court-panel"><h2>Na quadra</h2><div class="court-teams">${teams.map(team => `<span style="${teamStyle(team.id)}"><i></i>${teamName(team)}</span>`).join('')}</div><div id="court-players" class="court">${courtView(match)}</div><div class="court-legend">${Object.entries(courtSymbols).map(([type, label]) => `<span>${courtMarker(type)}${label}</span>`).join('')}</div></section>
+        <section class="panel timeline"><h2>Lances da partida</h2><p id="match-announcement" role="status" class="visually-hidden"></p><ol id="events">${eventsView(match)}</ol></section>
+        <section class="panel match-list"><h2>Confrontos</h2>${fixtureList()}</section>
+      </div>`;
+  }
+
+  const courtCoordinates = { GOL: [50, 11], FIX: [50, 24], AD: [25, 32], AE: [75, 32], PIV: [50, 43] };
+  const courtSymbols = { goal: 'Gol', assist: 'Assistência', yellow: 'Amarelo', red: 'Vermelho' };
+
+  function courtMarker(type, quantity = 1) {
+    const symbol = type === 'goal' ? icon('ball') : type === 'assist' ? icon('assist') : '<i></i>';
+    return `<span class="court-marker ${type}" title="${courtSymbols[type]}${quantity > 1 ? ` (${quantity})` : ''}">${symbol}${quantity > 1 ? `<b>${quantity}</b>` : ''}</span>`;
+  }
+
+  function courtView(match) {
+    const teams = [state.teams[match.home], state.teams[match.away]];
+    return `<div class="court-lines" aria-hidden="true"><i></i><i></i><i></i></div>${teams.map((team, side) => game.positions.map(role => {
+      const player = players[team.roster[role].player];
+      const [x, y] = courtCoordinates[role];
+      const markers = { goal: 0, assist: 0, yellow: 0, red: 0 };
+      for (const event of match.events) {
+        if (event.player === player.id && Object.hasOwn(markers, event.type)) markers[event.type]++;
+        if (event.assistant === player.id) markers.assist++;
+      }
+      const description = Object.entries(markers).filter(([, total]) => total).map(([type, total]) => `${courtSymbols[type]} (${total})`).join(', ');
+      const label = `${player.name}, ${team.name}, ${game.roles[role]}${description ? `, ${description}` : ''}`;
+      return `<div class="court-player ${markers.red ? 'sent-off' : ''}" style="${teamStyle(team.id)};--x:${side ? 100 - x : x}%;--y:${side ? 100 - y : y}%" role="img" aria-label="${escape(label)}" title="${escape(label)}"><div class="court-token">${portrait(player)}<div class="court-badges" aria-hidden="true">${Object.entries(markers).filter(([, total]) => total).map(([type, total]) => courtMarker(type, total)).join('')}</div></div><span class="court-name">${player.name}</span></div>`;
+    }).join('')).join('')}`;
+  }
+
+  function formatClock(minutes) {
+    return `${String(minutes).padStart(2, '0')}:00`;
+  }
+
+  function matchControls(match) {
+    if (match.done) return button(state.matchIndex + 1 === state.fixtures.length ? 'Ver classificação final' : 'Próxima partida', 'next-match', { after: 'arrow' });
+    return `<div class="speed-controls" aria-label="Velocidade da simulação">${[1, 2, 4].map(value => `<button type="button" data-action="speed" data-speed="${value}" aria-pressed="${speed === value}">${value}×</button>`).join('')}</div>
+      ${button(timer ? 'Pausar' : match.minute ? 'Continuar partida' : 'Iniciar partida', 'play', { before: timer ? 'pause' : 'play' })}`;
+  }
+
+  const eventNames = { goal: 'Gol', yellow: 'Cartão amarelo', red: 'Cartão vermelho', save: 'Defesa', shot: 'Chute para fora' };
+
+  function eventsView(match) {
+    const events = [...match.events].reverse();
+    if (match.minute || timer || match.done) events.push({ minute: 0, type: 'start' });
+    if (match.done) events.unshift({ minute: game.duration, type: 'end' });
+    return events.map(event => {
+      const comment = { start: 'A bola rolou', half: 'Fim do primeiro tempo', end: 'Apito final' }[event.type];
+      return `<li class="event ${event.type}"><time>${event.minute}′</time><span class="event-dot">${event.type === 'goal' ? icon('ball') : ''}</span><div><strong>${comment ?? eventNames[event.type]}</strong>${comment ? '' : `<p>${players[event.player].name} · ${teamName(state.teams[event.team])}</p>${event.assistant != null ? `<p class="assist-line">${icon('assist')} Assistência de ${players[event.assistant].name}</p>` : ''}`}</div></li>`;
+    }).join('') || '<li class="event-empty">Os lances aparecem aqui quando a partida começar.</li>';
+  }
+
+  function tableView() {
+    const rows = game.standings(state);
+    let place = 0;
+    return `<div class="table-wrap"><table><thead><tr>${['#', 'Time', 'PTS', 'J', 'V', 'E', 'D', 'GP', 'GC', 'SG'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map((row, index) => {
+      if (!index || game.compareStandings(rows[index - 1], row)) place = index + 1;
+      return `<tr><td>${place}</td><th scope="row">${teamName(row.team)}</th><td><strong>${row.points}</strong></td><td>${row.played}</td><td>${row.win}</td><td>${row.draw}</td><td>${row.loss}</td><td>${row.gf}</td><td>${row.ga}</td><td>${row.diff > 0 ? '+' : ''}${row.diff}</td></tr>`;
+    }).join('')}</tbody></table></div><p class="table-note">Desempate por saldo de gols, gols marcados e menos pontos por cartões.</p>`;
+  }
+
+  function resultsPage() {
+    const rows = game.standings(state);
+    const winners = rows.filter(row => !game.compareStandings(rows[0], row));
+    const title = winners.map(row => teamName(row.team)).join(' · ');
+    return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.', button('Novo campeonato', 'restart', { style: 'secondary', after: 'arrow' }))}
+      <section class="champion"><span>${icon('trophy')}</span><div><p>${winners.length === 1 ? 'CAMPEÃO' : 'CAMPEÕES · TÍTULO COMPARTILHADO'}</p><h2>${title}</h2><div>${winners[0].points} ${winners[0].points === 1 ? 'ponto' : 'pontos'}</div></div></section>
+      <div class="league-grid results-grid"><section class="panel table-panel"><h2>Tabela da liga</h2>${tableView()}</section><section class="panel match-list"><h2>Resultados</h2>${fixtureList()}</section></div>`;
+  }
+
+  function openDialog(title, content) {
+    dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${title}</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Fechar">${icon('close')}</button></form></div>${content}`;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openRules() {
+    openDialog('Como jogar', `<ol class="rules-list">
+      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Escolha atletas atuais, lendas ou as duas classes.</li>
+      <li><strong>Dê os lances por turno.</strong> O dealer gira a cada lote e precisa abrir com pelo menos R$ 1. Quem passa sai da disputa por aquele atleta.</li>
+      <li><strong>Complete o quinteto.</strong> Ao fim do leilão, o jogo usa R$ 1 por vaga aberta para comprar os atletas restantes. Depois, distribua os cinco atletas livremente entre goleiro, fixo, alas e pivô.</li>
+      <li><strong>Dispute a liga.</strong> Cada time enfrenta os demais em partidas simuladas de 40 minutos acelerados. A quadra marca gols, assistências e cartões. Vitória vale 3 pontos e empate vale 1.</li>
+    </ol><p class="table-note">As notas são adaptações para o jogo. <a href="assets/ft_jogadores/creditos.html">Créditos das fotos</a></p>`);
+  }
+
+  function render(focus = false) {
+    renderSteps();
+    const view = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase] ?? setupPage;
+    app.innerHTML = view();
+    if (focus) {
+      app.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function refreshMatch(refreshControls = false, refreshEvents = true) {
+    const match = state.fixtures[state.matchIndex];
+    document.querySelector('#match-status').textContent = matchStatus(match);
+    document.querySelector('#match-clock').textContent = formatClock(match.minute);
+    document.querySelector('#match-progress').value = match.minute;
+    match.score.forEach((score, side) => { document.querySelector(`#score-${side}`).textContent = score; });
+    if (refreshEvents) {
+      document.querySelector('#events').innerHTML = eventsView(match);
+      document.querySelector('#court-players').innerHTML = courtView(match);
+    }
+    if (refreshControls) {
+      const controls = document.querySelector('#match-controls');
+      const hadFocus = controls.contains(document.activeElement);
+      controls.innerHTML = matchControls(match);
+      if (match.done && hadFocus) controls.querySelector('button').focus();
+    }
+    if (match.done) document.querySelector('.match-list').innerHTML = `<h2>Confrontos</h2>${fixtureList()}`;
+  }
+
+  function stopTimer() {
+    clearInterval(timer);
+    timer = undefined;
+  }
+
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      const match = state.fixtures[state.matchIndex];
+      const eventCount = match.events.length;
+      game.playMinute(state);
+      if (match.done) stopTimer();
+      save();
+      refreshMatch(match.done, match.done || eventCount !== match.events.length);
+      const event = match.events.slice(eventCount).find(({ type }) => ['goal', 'yellow', 'red'].includes(type));
+      if (match.done || event) {
+        const assistant = event?.assistant != null ? ` Assistência de ${players[event.assistant].name}.` : '';
+        const message = match.done ? `Fim de jogo. Placar de ${match.score.join(' a ')}.` : `${eventNames[event.type]} de ${players[event.player].name}.${assistant} Placar de ${match.score.join(' a ')}.`;
+        document.querySelector('#match-announcement').textContent = message;
+      }
+    }, 700 / speed);
+  }
+
+  function confirmRestart() {
+    if (!state) return;
+    if (state.phase === 'results') {
+      reset();
+      return;
+    }
+    openDialog('Começar outra sessão?', `<p>O progresso deste campeonato será apagado deste aparelho.</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Continuar jogando</button></form>${button('Encerrar sessão', 'restart-confirm')}</div>`);
+  }
+
+  function reset() {
+    stopTimer();
+    dialog.close();
+    state = null;
+    speed = 1;
+    save();
+    render(true);
+  }
+
+  const actions = {
+    count(target) {
+      count = Number(target.dataset.count);
+      render();
+      app.querySelector(`[data-count="${count}"]`).focus();
+    },
+    rules: openRules,
+    home: confirmRestart,
+    restart: confirmRestart,
+    'restart-confirm': reset,
+    pass() {
+      if (game.pass(state, state.lot.turn)) {
+        save();
+        render(true);
+      }
+    },
+    'next-lot'() {
+      if (game.nextLot(state)) {
+        save();
+        render(true);
+      }
+    },
+    suggest(target) {
+      const team = state.teams[Number(target.dataset.team)];
+      if (game.suggestLineup(state, team)) {
+        save();
+        render();
+        app.querySelector(`[data-lineup="${team.id}"]`).focus({ preventScroll: true });
+      }
+    },
+    'start-league'() {
+      if (game.startLeague(state)) {
+        save();
+        render(true);
+      }
+    },
+    'next-match'() {
+      if (game.nextMatch(state)) {
+        save();
+        render(true);
+      }
+    },
+    play() {
+      if (timer) stopTimer();
+      else startTimer();
+      refreshMatch(true);
+      app.querySelector('[data-action="play"]').focus();
+    },
+    speed(target) {
+      speed = Number(target.dataset.speed);
+      if (timer) startTimer();
+      refreshMatch(true, false);
+      app.querySelector(`[data-speed="${speed}"]`).focus();
+    },
+    table() {
+      openDialog('Classificação', tableView());
+    },
+  };
+
+  document.querySelector('.brand').innerHTML = `<span class="brand-mark">${icon('mark')}</span><span>DRAFT<span> DE QUADRA</span></span>`;
+  document.querySelector('.rules-button').insertAdjacentHTML('afterbegin', icon('help'));
+  document.addEventListener('click', event => {
+    const target = event.target.closest('[data-action]');
+    if (target) actions[target.dataset.action]?.(target);
+  });
+
+  app.addEventListener('input', event => {
+    if (event.target.matches('[data-team]')) names[Number(event.target.dataset.team)] = event.target.value;
+  });
+
+  app.addEventListener('change', event => {
+    const target = event.target;
+    if (target.matches('[data-era]')) {
+      if (target.checked) eras.add(target.value);
+      else eras.delete(target.value);
+      app.querySelector('#setup-note').innerHTML = poolMessage();
+      app.querySelector('.setup-submit').disabled = !eras.size;
+    }
+    if (target.matches('[data-lineup]')) {
+      const { lineup, role } = target.dataset;
+      const player = target.value === '' ? null : Number(target.value);
+      if (game.setPosition(state, state.teams[Number(lineup)], role, player)) {
+        save();
+        render();
+        app.querySelector(`[data-lineup="${lineup}"][data-role="${role}"]`).focus({ preventScroll: true });
+      }
+    }
+  });
+
+  app.addEventListener('submit', event => {
+    event.preventDefault();
+    if (event.target.id === 'setup-form') {
+      const teamNames = names.slice(0, count).map((name, index) => name.trim() || `Time ${index + 1}`);
+      if (new Set(teamNames.map(name => name.toLocaleLowerCase('pt-BR'))).size !== count) {
+        const error = document.querySelector('#setup-error');
+        error.hidden = false;
+        error.textContent = 'Use um nome diferente para cada time.';
+        return;
+      }
+      state = game.start(teamNames, [...eras]);
+      if (!state) return;
+      save();
+      render(true);
+    } else if (event.target.id === 'bid-form') {
+      const data = new FormData(event.target);
+      if (game.bid(state, state.lot.turn, Number(data.get('bid')))) {
+        save();
+        render(true);
+      }
+    }
+  });
+
+  render();
+})();

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101c17">
+  <meta name="description" content="Monte seu quinteto em um leilão de craques e dispute uma liga de futsal com seus amigos.">
+  <title>Draft de Quadra · Leilão de futsal</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="players.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container top-bar">
+      <button class="brand" type="button" data-action="home" aria-label="Draft de Quadra, início"></button>
+      <nav id="steps" aria-label="Etapas da sessão"></nav>
+      <button class="rules-button" type="button" data-action="rules">Como jogar</button>
+    </div>
+  </header>
+  <main class="container main" id="app" tabindex="-1"></main>
+  <footer class="container site-footer">
+    <span class="footer-brand">DRAFT DE QUADRA</span>
+    <span>Jogo local <span class="footer-dot">·</span> Créditos fictícios</span>
+  </footer>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

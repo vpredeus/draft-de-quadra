@@ -75,8 +75,9 @@
   let connectionError = '';
   const inOnlineMode = () => location.hash === '#online';
   const canManage = () => !inOnlineMode() || room?.me.host;
-  const canControl = id => !inOnlineMode() || room?.me.id === id;
+  const canControl = id => !inOnlineMode() || room?.me.teamId === id;
   const matchRunning = () => inOnlineMode() ? room?.clock.nextAt != null : Boolean(timer);
+  const ownMember = () => room.members.find(member => member.id === room.me.id);
 
   function restore() {
     try {
@@ -138,18 +139,22 @@
       if (!room) return `<section class="panel online-panel"><h1>Jogar online</h1>
         <p>Reconectando à sala ${escape(roomSession.code)}…</p>
         ${button('Voltar às salas', 'forget-room', { style: 'secondary' })}</section>`;
-      const classes = classOptions.filter(([value]) => room.classes.includes(value)).map(([, label]) => label);
-      const full = room.members.length === room.limit;
+      const me = ownMember();
+      const readyToStart = room.members.length >= 2 && room.members.every(member => member.ready);
       return `<section class="panel online-panel" aria-labelledby="online-title">
         <h1 id="online-title">Sala ${room.code}</h1>
-        <p>Envie o link ou diga o código da sala para seus amigos.</p>
-        ${button('Copiar link do convite', 'copy-invite', { style: 'secondary' })}
-        <div class="room-members"><h2>Times (${room.members.length}/${room.limit})</h2>
-        <ul>${room.members.map(member => `<li>${badge(member)}${teamName(member)}<small>${[member.id === 0 && 'Anfitrião', member.id === room.me.id && 'Você'].filter(Boolean).join(' · ')}</small></li>`).join('')}</ul>
-        <p>${classes.join(' · ')}</p></div>
-        ${room.me.host ? button('Começar leilão', 'start', { after: 'arrow', disabled: !full })
-          : '<p>Aguarde o anfitrião começar o leilão.</p>'}
-        ${room.me.host && !full ? '<p class="room-help">O leilão começa quando todas as vagas estiverem preenchidas.</p>' : ''}
+        <div class="room-controls">
+          ${button('Copiar link do convite', 'copy-invite', { style: 'secondary' })}
+          ${button('Editar meu time', 'edit-profile', { style: 'secondary' })}
+        </div>
+        ${roomMembers()}
+        <div class="room-controls">
+          ${button(me.ready ? 'Retirar pronto' : 'Estou pronto', 'lobby-ready', { style: me.ready ? 'secondary' : 'primary' })}
+          ${room.me.host ? button('Configurar e iniciar leilão', 'configure-start', { after: 'arrow', disabled: !readyToStart }) : ''}
+          ${room.lastGame ? button('Ver classificação anterior', 'last-results', { style: 'secondary' }) : ''}
+        </div>
+        <p class="room-help">${room.members.length < 2 ? 'Convide pelo menos mais um jogador.' : readyToStart
+    ? 'Todos estão prontos. O anfitrião pode configurar o sorteio.' : 'O leilão começa quando todos estiverem prontos.'}</p>
       </section>`;
     }
     const invite = new URLSearchParams(location.search).get('sala')?.toUpperCase() ?? '';
@@ -157,9 +162,6 @@
         <span class="feature-icon">${icon('globe')}</span>
         <h2 id="create-room-title">Criar sala</h2>
         <form id="create-room" class="room-form">
-          <label>Nome do seu time<input name="name" maxlength="24" required autocomplete="off"></label>
-          <label>Quantidade de times<select name="limit"><option value="2">2 times</option><option value="3">3 times</option><option value="4">4 times</option></select></label>
-          <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${classOptions.map(([value, label], index) => `<label><input type="checkbox" name="classes" value="${value}" ${index < 2 ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
           <button type="submit" class="button primary">Criar sala</button>
         </form>
       </section>`;
@@ -168,24 +170,40 @@
         <h2 id="join-room-title">Entrar em sala</h2>
         <form id="join-room" class="room-form">
           <label>Código da sala<input name="code" maxlength="6" minlength="6" value="${escape(invite)}" autocapitalize="characters" spellcheck="false" required autocomplete="off"></label>
-          <label>Nome do seu time<input name="name" maxlength="24" required autocomplete="off"></label>
           <button type="submit" class="button primary">Entrar em sala</button>
         </form>
       </section>`;
     return `<h1 class="visually-hidden">Jogar online</h1><div class="online-forms">${invite ? join + create : create + join}</div>`;
   }
 
+  function roomMembers() {
+    return `<div class="room-members">${room.game ? '' : `<h2>Jogadores (${room.members.length}/${room.limit})</h2>`}
+      <ul>${room.members.map(member => {
+    const status = room.game?.phase === 'lineups' ? (member.lineupReady ? 'Escalação confirmada' : 'Escalando')
+      : room.game ? '' : (member.ready ? 'Pronto' : 'Aguardando');
+    const labels = [member.host && 'Anfitrião', member.id === room.me.id && 'Você', status, member.cancelVote && 'Votou para cancelar'];
+    return `<li>${badge(member)}${teamName(member)}<small>${labels.filter(Boolean).join(' · ')}</small></li>`;
+  }).join('')}</ul></div>`;
+  }
+
   function roomHeader() {
     if (!room) return '';
+    const votes = room.members.filter(member => member.cancelVote).length;
+    const voteCount = votes ? ` (${votes}/${room.members.length})` : '';
+    const cancelLabel = `Cancelar partida${voteCount}`;
     return `<section class="panel room-header" aria-label="Informações da sala"><div><strong>Sala ${room.code}</strong>
-      <span>${teamName(room.members[room.me.id])}${room.me.host ? ' · Anfitrião' : ''}</span></div>
-      ${button('Sair da sala', 'leave-room', { style: 'secondary' })}</section>`;
+      <span>${teamName(ownMember())}${room.me.host ? ' · Anfitrião' : ''}</span></div>
+      <div class="room-controls">
+        ${room.game ? button('Jogadores da sala', 'room-members', { style: 'secondary' }) + button(cancelLabel, 'cancel-vote', { style: 'secondary' }) : ''}
+        ${button('Sair da sala', 'leave-room', { style: 'secondary' })}
+      </div></section>`;
   }
 
   function showRoomStatus() {
-    const status = app.querySelector('#online-status');
     const message = roomError || connectionError;
-    if (status && status.textContent !== message) status.textContent = message;
+    for (const status of [app.querySelector('#online-status'), dialog.querySelector('.room-dialog-error')]) {
+      if (status && status.textContent !== message) status.textContent = message;
+    }
   }
 
   function updateRoom(next) {
@@ -194,21 +212,30 @@
     room = next;
     if (!inOnlineMode()) return;
     const before = previous?.game;
-    if (before?.phase === 'league' && next.game?.phase === 'league' && before.matchIndex === next.game.matchIndex) {
+    const sameGame = previous?.gameId === next.gameId;
+    const membershipChanged = JSON.stringify(previous?.members) !== JSON.stringify(next.members);
+    if (dialog.open && dialog.querySelector('.room-members') && membershipChanged) {
+      dialog.querySelector('.room-members').outerHTML = roomMembers();
+    }
+    if (before && next.game && sameGame && membershipChanged) {
+      app.querySelector('.room-header').outerHTML = roomHeader();
+    }
+    if (sameGame && before?.phase === 'league' && next.game?.phase === 'league' && before.matchIndex === next.game.matchIndex) {
       state = next.game;
       const oldMatch = before.fixtures[before.matchIndex];
       const match = state.fixtures[state.matchIndex];
       const clockChanged = (previous.clock.nextAt === null) !== (next.clock.nextAt === null);
-      refreshMatch(clockChanged || previous.clock.speed !== next.clock.speed || oldMatch.done !== match.done,
+      refreshMatch(clockChanged || previous.clock.speed !== next.clock.speed || oldMatch.done !== match.done || previous.me.host !== next.me.host,
         clockChanged || oldMatch.events.length !== match.events.length || oldMatch.done !== match.done);
       announceMatch(match, oldMatch.events.length, oldMatch.done);
       if (dialog.open && dialog.querySelector('.table-wrap') && !oldMatch.done && match.done) openDialog('Classificação', tableView());
       return;
     }
-    if (before?.phase === 'lineups' && next.game?.phase === 'lineups') {
+    if (sameGame && before?.phase === 'lineups' && next.game?.phase === 'lineups' && previous.me.host === next.me.host) {
       state = next.game;
       for (const team of state.teams) {
-        if (JSON.stringify(before.teams[team.id].roster) === JSON.stringify(team.roster)) continue;
+        if (JSON.stringify(before.teams[team.id].roster) === JSON.stringify(team.roster)
+          && (team.id !== next.me.teamId || !membershipChanged)) continue;
         const card = app.querySelector(`[data-lineup-team="${team.id}"]`);
         const focused = card.contains(document.activeElement);
         const role = focused && document.activeElement.dataset.role;
@@ -218,10 +245,11 @@
         }
       }
       const startButton = app.querySelector('[data-action="start-league"]');
-      if (startButton) startButton.disabled = state.teams.some(team => game.emptySlots(team).length);
+      if (startButton) startButton.disabled = next.members.some(member => !member.lineupReady);
       return;
     }
-    if (dialog.open && dialog.querySelector('.table-wrap')) dialog.close();
+    if (dialog.open && (before?.phase !== next.game?.phase || !sameGame)) dialog.close();
+    if (!next.game && before) roomError = next.lastGame ? 'Campeonato encerrado. A classificação está disponível na sala.' : 'Partida cancelada por votação.';
     render(!previous || before?.phase !== next.game?.phase);
   }
 
@@ -263,7 +291,7 @@
       }
     } finally {
       polling = false;
-      scheduleRoomPoll(connectionError ? 3000 : room?.game?.phase === 'results' ? 4000 : 900);
+      scheduleRoomPoll(connectionError ? 3000 : 900);
     }
   }
 
@@ -283,14 +311,15 @@
       }
       if (data.op === 'leave') forgetRoom();
       else updateRoom(result.room);
+      return true;
     } catch (error) {
       if (session !== roomSession) return;
       if (session && error.status === 404) forgetRoom(error.message);
       else {
         roomError = error.name === 'TimeoutError' ? 'A sala demorou a responder. Tente novamente.' : error.message;
-        if (data.action === 'lineup' && inOnlineMode()) {
-          const select = app.querySelector(`[data-lineup="${room.me.id}"][data-role="${data.role}"]`);
-          if (select) select.value = room.game.teams[room.me.id].roster[data.role]?.player ?? '';
+        if (data.action === 'lineup' && inOnlineMode() && room?.game) {
+          const select = app.querySelector(`[data-lineup="${room.me.teamId}"][data-role="${data.role}"]`);
+          if (select) select.value = room.game.teams[room.me.teamId].roster[data.role]?.player ?? '';
         }
         updateRoom(error.room);
       }
@@ -303,8 +332,8 @@
 
   function roomAction(action, options = {}) {
     if (!room) return;
-    const revision = ['lineup', 'suggest'].includes(action) ? room.me.lineupRevision : room.revision;
-    return sendRoomRequest({ op: 'action', action, revision, ...options });
+    const revision = ['lineup', 'suggest', 'lineup-ready'].includes(action) ? room.me.lineupRevision : room.revision;
+    return sendRoomRequest({ op: 'action', action, revision, gameId: room.gameId, ...options });
   }
 
   function setupPage() {
@@ -422,8 +451,10 @@
 
   function lineupsPage() {
     const forced = state.sales.filter(sale => sale.forced);
-    const incomplete = state.teams.some(team => game.emptySlots(team).length);
-    return `${pageTitle('Escalação', 'Monte os quintetos', 'Escolha livremente quem joga em cada posição. Para trocar dois atletas, selecione um deles na posição do outro.', canManage() ? button('Sortear confrontos', 'start-league', { after: 'arrow', disabled: incomplete }) : '')}
+    const incomplete = inOnlineMode() ? room.members.some(member => !member.lineupReady) : state.teams.some(team => game.emptySlots(team).length);
+    const detail = inOnlineMode() ? 'Confirme sua escalação quando terminar. Os confrontos são liberados quando todos confirmarem.'
+      : 'Escolha livremente quem joga em cada posição. Para trocar dois atletas, selecione um deles na posição do outro.';
+    return `${pageTitle('Escalação', 'Monte os quintetos', detail, canManage() ? button('Sortear confrontos', 'start-league', { after: 'arrow', disabled: incomplete }) : '')}
       <div class="roster-grid lineup-grid">${state.teams.map(lineupCard).join('')}</div>
       ${forced.length ? `<section class="panel closing-panel"><h2>Compras obrigatórias</h2><p>Estes atletas completaram os elencos por ${money(1)} cada.</p><ul>${forced.map(sale => `<li><span>${teamName(state.teams[sale.team])}</span><strong>${players[sale.player].name}</strong></li>`).join('')}</ul></section>` : ''}`;
   }
@@ -431,12 +462,14 @@
   function lineupCard(team) {
     const empty = game.emptySlots(team).length;
     const own = canControl(team.id);
+    const ready = inOnlineMode() && own && ownMember().lineupReady;
     return `<article class="roster-card expanded" data-lineup-team="${team.id}" style="${teamStyle(team)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
       <div class="lineup-fields">${game.positions.map(role => {
         const pick = team.roster[role];
         return `<label><span>${game.roles[role]}</span><div class="lineup-select">${pick ? portrait(players[pick.player]) : '<span class="empty-portrait" aria-hidden="true"></span>'}<select data-lineup="${team.id}" data-role="${role}" aria-label="${game.roles[role]} de ${teamName(team)}" ${own ? '' : 'disabled'}><option value="">Selecione um atleta</option>${team.picks.map(({ player }) => `<option value="${player}" ${pick?.player === player ? 'selected' : ''}>${players[player].name}</option>`).join('')}</select></div></label>`;
       }).join('')}</div>
       ${own ? `<button class="button secondary suggest-button" type="button" data-action="suggest" data-team="${team.id}" ${empty ? '' : 'disabled'}>Sugerir escalação</button>` : ''}
+      ${inOnlineMode() && own ? button(ready ? 'Reabrir escalação' : 'Confirmar escalação', 'lineup-ready', { style: ready ? 'secondary' : 'primary', disabled: empty > 0 }) : ''}
     </article>`;
   }
 
@@ -452,8 +485,8 @@
     return label ? `${label} · Rodada ${round}` : `Rodada ${round}`;
   }
 
-  function fixtureList() {
-    return `<ol class="fixture-list">${state.fixtures.map((match, index) => `<li class="${index === state.matchIndex && state.phase === 'league' ? 'current' : ''}"><span>${roundLabel(match)}</span><div><strong title="Em casa">${teamName(state.teams[match.home])}</strong><b>${match.done ? match.score.join(' – ') : '×'}</b><strong title="Fora de casa">${teamName(state.teams[match.away])}</strong></div></li>`).join('')}</ol>`;
+  function fixtureList(championship = state) {
+    return `<ol class="fixture-list">${championship.fixtures.map((match, index) => `<li class="${index === championship.matchIndex && championship.phase === 'league' ? 'current' : ''}"><span>${roundLabel(match)}</span><div><strong title="Em casa">${teamName(championship.teams[match.home])}</strong><b>${match.done ? match.score.join(' – ') : '×'}</b><strong title="Fora de casa">${teamName(championship.teams[match.away])}</strong></div></li>`).join('')}</ol>`;
   }
 
   function leaguePage() {
@@ -524,8 +557,8 @@
     }).join('') || '<li class="event-empty">Os lances aparecem aqui quando a partida começar.</li>';
   }
 
-  function tableView() {
-    const rows = game.standings(state);
+  function tableView(championship = state) {
+    const rows = game.standings(championship);
     let place = 0;
     return `<div class="table-wrap"><table><thead><tr>${['#', 'Time', 'PTS', 'J', 'V', 'E', 'D', 'GP', 'GC', 'SG'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map((row, index) => {
       if (!index || game.compareStandings(rows[index - 1], row)) place = index + 1;
@@ -643,15 +676,47 @@
 
   const actions = {
     'forget-room'() { forgetRoom(); },
+    'room-members'() { openDialog('Jogadores da sala', roomMembers()); },
+    'edit-profile'() {
+      const member = ownMember();
+      openDialog('Editar meu time', `<form id="room-profile" class="room-form">
+        <label>Nome do seu time<input name="name" value="${escape(member.name)}" maxlength="24" required autocomplete="off"></label>
+        <label>Cor do time<select name="color">${Object.entries(palette).map(([value, { name }]) => `<option value="${value}" ${value === member.color ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+        <p class="room-dialog-error form-error" role="alert"></p>
+        <button class="button primary" type="submit">Salvar time</button>
+      </form>`);
+    },
+    'lobby-ready'() { roomAction('ready', { value: !ownMember().ready }); },
+    'configure-start'() {
+      openDialog('Classes do sorteio', `<form id="room-start" class="room-form">
+        <fieldset class="era-field"><legend>Selecione as classes</legend><div>${classOptions.map(([value, label]) => `<label><input type="checkbox" name="classes" value="${value}" ${room.classes.includes(value) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
+        <p class="room-dialog-error form-error" role="alert"></p>
+        <button class="button primary" type="submit">Começar leilão</button>
+      </form>`);
+    },
+    'lineup-ready'() { roomAction('lineup-ready', { value: !ownMember().lineupReady }); },
+    'last-results'() {
+      openDialog('Classificação anterior', tableView(room.lastGame) + `<h3>Resultados</h3>${fixtureList(room.lastGame)}`);
+    },
+    'cancel-vote'() {
+      const voted = ownMember().cancelVote;
+      openDialog('Cancelar partida?', `<p>A partida só termina quando todos os jogadores da sala aprovarem. Depois da aprovação, todos voltam à sala de espera.</p>
+        <div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Voltar</button></form>
+        ${button(voted ? 'Retirar meu voto' : 'Votar para cancelar', 'confirm-cancel-vote')}</div>`);
+    },
+    'confirm-cancel-vote'() {
+      dialog.close();
+      roomAction('cancel-vote', { value: !ownMember().cancelVote });
+    },
     'leave-room'() {
-      const warning = room.game ? 'Esta vaga fica reservada durante o campeonato. Use Voltar aos modos se quiser retornar à sala nesta aba.'
-        : room.me.host ? 'Ao sair, você vai encerrar esta sala para todos.' : 'Sua vaga será liberada para outro jogador.';
+      let warning = room.game ? 'Seu time continuará no campeonato com lances e escalação automáticos.' : 'Sua vaga será liberada para outro jogador.';
+      if (room.me.host) warning = `Outro jogador se tornará anfitrião. ${warning}`;
+      if (room.members.length === 1) warning = 'A sala será encerrada quando você sair.';
       openDialog('Sair da sala?', `<p>${warning}</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Cancelar</button></form>${button('Sair da sala', 'confirm-leave-room')}</div>`);
     },
     'confirm-leave-room'() {
       dialog.close();
-      if (room?.game) forgetRoom();
-      else if (room) sendRoomRequest({ op: 'leave' });
+      if (room) sendRoomRequest({ op: 'leave' });
     },
     async 'copy-invite'() {
       const url = new URL(location.href);
@@ -759,6 +824,20 @@
     }
   });
 
+  dialog.addEventListener('submit', async event => {
+    if (!['room-profile', 'room-start'].includes(event.target.id)) return;
+    event.preventDefault();
+    if (pending) return;
+    const data = new FormData(event.target);
+    const submit = event.submitter;
+    if (submit) submit.disabled = true;
+    const saved = event.target.id === 'room-profile'
+      ? await roomAction('profile', { name: data.get('name'), color: data.get('color') })
+      : await roomAction('start', { classes: data.getAll('classes') });
+    if (submit) submit.disabled = false;
+    if (saved && dialog.contains(event.target)) dialog.close();
+  });
+
   app.addEventListener('input', event => {
     if (event.target.matches('[data-team]')) names[Number(event.target.dataset.team)] = event.target.value;
   });
@@ -794,8 +873,8 @@
       const submit = event.submitter;
       if (submit) submit.disabled = true;
       const request = event.target.id === 'create-room'
-        ? { op: 'create', name: data.get('name'), limit: Number(data.get('limit')), classes: data.getAll('classes') }
-        : { op: 'join', name: data.get('name'), code: data.get('code').trim().toUpperCase() };
+        ? { op: 'create' }
+        : { op: 'join', code: data.get('code').trim().toUpperCase() };
       sendRoomRequest(request).finally(() => { if (submit) submit.disabled = false; });
     } else if (event.target.id === 'setup-form') {
       const teamNames = names.slice(0, count).map((name, index) => name.trim() || `Time ${index + 1}`);

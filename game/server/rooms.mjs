@@ -7,6 +7,10 @@ const classOptions = ['Atual', 'Lenda', 'Brasileirão', 'Champions League'];
 const codeCharacters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const matchSpeeds = [1, 2, 4];
 const teamColors = ['verde', 'vermelho', 'azul', 'amarelo'];
+const allowedColors = [...teamColors, 'roxo', 'laranja', 'rosa', 'cinza', 'preto', 'branco'];
+const roomLimit = teamColors.length;
+const defaultClasses = ['Atual', 'Lenda'];
+const stoppedClock = () => ({ nextAt: null, speed: 1 });
 const invitationCode = () => Array.from({ length: 6 }, () => codeCharacters[randomInt(codeCharacters.length)]).join('');
 const roomCodePattern = new RegExp(`^[${codeCharacters}]{6}$`);
 const json = (data, status = 200) => Response.json(data, {
@@ -17,11 +21,15 @@ const fail = (status, error) => json({ error }, status);
 
 function publicRoom(room, member) {
   const state = room.game;
+  const teamId = room.teamMembers.indexOf(member.id);
   return {
-    code: room.code, limit: room.limit, classes: room.classes, version: room.version, revision: room.revision,
-    members: room.members.map(({ id, name }) => ({ id, name })),
-    me: { id: member.id, host: member.id === 0, lineupRevision: room.lineupRevisions[member.id] ?? 0 },
-    clock: room.clock,
+    code: room.code, limit: roomLimit, classes: room.classes, version: room.version, revision: room.revision,
+    gameId: room.gameId, members: room.members.map(({ id, name, color, ready }, index) => ({
+      id, name, color, ready, host: index === 0,
+      lineupReady: room.lineupReady.includes(id), cancelVote: room.cancelVotes.includes(id),
+    })),
+    me: { id: member.id, teamId, host: room.members[0] === member, lineupRevision: room.lineupRevisions[teamId] ?? 0 },
+    clock: room.clock, lastGame: room.lastGame,
     canSkip: state?.lot?.turn != null && game.canSkip(state, state.lot.turn),
     game: state && { ...state, deck: state.deck.slice(0, state.cursor + 1) },
   };
@@ -33,26 +41,29 @@ function readName(name) {
   return clean.length <= 24 ? clean : '';
 }
 
-function newMember(id, name) {
-  return { id, name, token: randomBytes(24).toString('base64url') };
+function nameTaken(room, name, member) {
+  return room.members.some(other => other !== member && other.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'));
+}
+
+function newMember(room, name) {
+  const id = room.nextMemberId++;
+  let number = room.members.length + 1;
+  while (!name && nameTaken(room, `Time ${number}`)) number++;
+  const color = teamColors.find(option => !room.members.some(member => member.color === option));
+  return { id, name: name || `Time ${number}`, color, ready: false, token: randomBytes(24).toString('base64url') };
 }
 
 async function createRoom(store, data) {
-  const name = readName(data.name);
-  if (!name) return fail(400, 'Informe um nome de time com até 24 caracteres.');
-  const { limit } = data;
-  const classes = Array.isArray(data.classes) ? [...new Set(data.classes)] : [];
-  if (![2, 3, 4].includes(limit)) return fail(400, 'Escolha de 2 a 4 times.');
-  if (!classes.length || classes.some(value => !classOptions.includes(value))
-    || game.poolSize(limit, classes) < limit * game.positions.length) {
-    return fail(400, 'Escolha categorias com atletas suficientes para todos os times.');
-  }
-  const host = newMember(0, name);
+  const name = data.name === undefined ? '' : readName(data.name);
+  if (data.name !== undefined && !name) return fail(400, 'Informe um nome de time com até 24 caracteres.');
   for (let attempt = 0; attempt < 8; attempt++) {
     const room = {
-      code: invitationCode(), limit, classes, members: [host], game: null,
-      version: 0, revision: 0, lineupRevisions: [], clock: { nextAt: null, speed: 1 },
+      code: invitationCode(), classes: defaultClasses, members: [], nextMemberId: 0,
+      game: null, lastGame: null, gameId: 0, teamMembers: [], version: 0, revision: 0,
+      lineupRevisions: [], lineupReady: [], cancelVotes: [], clock: stoppedClock(),
     };
+    const host = newMember(room, name);
+    room.members.push(host);
     if (await store.create(room)) return json({ token: host.token, room: publicRoom(room, host) }, 201);
   }
   return fail(503, 'Não foi possível gerar um código. Tente novamente.');
@@ -62,6 +73,33 @@ function tickDuration(room) {
   return 700 / room.clock.speed;
 }
 
+function endGame(room, completed = false) {
+  if (completed) room.lastGame = room.game;
+  room.game = null;
+  room.teamMembers = [];
+  room.lineupRevisions = [];
+  room.lineupReady = [];
+  room.cancelVotes = [];
+  room.clock = stoppedClock();
+  room.members.forEach(member => { member.ready = false; });
+}
+
+function upgradeRoom(room) {
+  if (room.nextMemberId !== undefined) return false;
+  room.nextMemberId = Math.max(-1, ...room.members.map(({ id }) => id)) + 1;
+  room.teamMembers = room.game ? room.members.map(({ id }) => id) : [];
+  room.gameId = room.game ? 1 : 0;
+  room.lastGame = null;
+  room.lineupReady = [];
+  room.cancelVotes = [];
+  for (const [index, member] of room.members.entries()) {
+    member.color = room.game?.teams[index]?.color ?? teamColors[index];
+    member.ready = false;
+  }
+  if (room.game?.phase === 'results') endGame(room, true);
+  return true;
+}
+
 function advanceClock(room, now) {
   const match = room.game?.phase === 'league' && room.game.fixtures[room.game.matchIndex];
   if (!match || room.clock.nextAt === null || room.clock.nextAt > now) return false;
@@ -69,33 +107,96 @@ function advanceClock(room, now) {
     game.playMinute(room.game);
     room.clock.nextAt += tickDuration(room);
   }
-  if (match.done) room.clock.nextAt = null;
+  if (match.done) {
+    room.clock.nextAt = null;
+    if (room.game.matchIndex === room.game.fixtures.length - 1) {
+      game.nextMatch(room.game);
+      endGame(room, true);
+      room.revision++;
+    }
+  }
   return true;
 }
 
-const lineupActions = ['lineup', 'suggest'];
+const lineupActions = ['lineup', 'suggest', 'lineup-ready'];
 const hostActions = ['start', 'next-lot', 'start-league', 'next-match', 'play', 'speed'];
+const memberActions = ['profile', 'ready', 'cancel-vote'];
+
+function setMembership(list, id, included) {
+  const previous = list.indexOf(id);
+  if (included && previous < 0) list.push(id);
+  if (!included && previous >= 0) list.splice(previous, 1);
+}
+
+function actForDepartedTeams(room) {
+  const state = room.game;
+  const departed = teamId => !room.members.some(member => member.id === room.teamMembers[teamId]);
+  while (state?.phase === 'auction' && state.lot.turn != null && departed(state.lot.turn)) {
+    const { turn, bid } = state.lot;
+    if (!(bid ? game.pass(state, turn) : game.bid(state, turn, 1))) break;
+  }
+  if (state?.phase === 'lineups') {
+    for (const team of state.teams) {
+      if (departed(team.id)) game.suggestLineup(state, team);
+    }
+  }
+}
+
+function startGame(room, selection) {
+  if (room.game || room.members.length < 2 || !room.members.every(member => member.ready)) return false;
+  const classes = Array.isArray(selection) ? [...new Set(selection)] : [];
+  if (!classes.length || classes.some(value => !classOptions.includes(value))) return false;
+  const state = game.start(room.members.map(member => member.name), classes);
+  if (!state) return false;
+  room.classes = classes;
+  room.game = state;
+  room.lastGame = null;
+  room.gameId++;
+  room.teamMembers = room.members.map(member => member.id);
+  state.teams.forEach(team => { team.color = room.members[team.id].color; });
+  return true;
+}
 
 function performAction(room, member, data, now) {
   const { action, value } = data;
   const state = room.game;
-  if (action === 'start') {
-    if (state || room.members.length !== room.limit) return false;
-    room.game = game.start(room.members.map(({ name }) => name), room.classes);
-    room.game?.teams.forEach(team => { team.color = teamColors[team.id]; });
-    return Boolean(room.game);
+  if (action === 'start') return startGame(room, data.classes);
+  if (action === 'profile') {
+    const name = readName(data.name);
+    if (state || !name || nameTaken(room, name, member) || !allowedColors.includes(data.color)) return false;
+    if (member.name !== name || member.color !== data.color) member.ready = false;
+    Object.assign(member, { name, color: data.color });
+    return true;
+  }
+  if (action === 'ready') {
+    if (state || typeof value !== 'boolean') return false;
+    member.ready = value;
+    return true;
   }
   if (!state) return false;
-  const team = state.teams[member.id];
+  if (action === 'cancel-vote') {
+    if (typeof value !== 'boolean') return false;
+    setMembership(room.cancelVotes, member.id, value);
+    if (room.members.every(player => room.cancelVotes.includes(player.id))) endGame(room);
+    return true;
+  }
+  const team = state.teams[room.teamMembers.indexOf(member.id)];
   switch (action) {
-    case 'bid': return game.bid(state, member.id, value);
-    case 'skip': return game.skip(state, member.id);
-    case 'pass': return game.pass(state, member.id);
+    case 'bid': return game.bid(state, team?.id, value);
+    case 'skip': return game.skip(state, team?.id);
+    case 'pass': return game.pass(state, team?.id);
     case 'next-lot': return game.nextLot(state);
     case 'lineup': return game.setPosition(state, team, data.role, value);
     case 'suggest': return game.suggestLineup(state, team);
-    case 'start-league': return game.startLeague(state);
-    case 'next-match': return game.nextMatch(state);
+    case 'lineup-ready':
+      if (state.phase !== 'lineups' || !team || typeof value !== 'boolean' || (value && game.emptySlots(team).length)) return false;
+      setMembership(room.lineupReady, member.id, value);
+      return true;
+    case 'start-league': return room.members.every(player => room.lineupReady.includes(player.id)) && game.startLeague(state);
+    case 'next-match':
+      if (!game.nextMatch(state)) return false;
+      if (state.phase === 'results') endGame(room, true);
+      return true;
     case 'play':
     case 'speed': {
       if (state.phase !== 'league' || state.fixtures[state.matchIndex].done) return false;
@@ -117,14 +218,15 @@ async function handleRoom(store, code, data, token, now) {
     const room = await store.get(code);
     if (!room || room.closed) return fail(404, 'Sala não encontrada, encerrada ou expirada.');
     const { version } = room;
+    const upgraded = upgradeRoom(room);
     if (data.op === 'join') {
-      const name = readName(data.name);
-      if (!name) return fail(400, 'Informe um nome de time com até 24 caracteres.');
-      if (room.game || room.members.length === room.limit) return fail(409, 'Esta sala já está cheia ou começou.');
-      if (room.members.some(member => member.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))) {
+      const name = data.name === undefined ? '' : readName(data.name);
+      if (data.name !== undefined && !name) return fail(400, 'Informe um nome de time com até 24 caracteres.');
+      if (room.game || room.members.length >= roomLimit) return fail(409, 'Esta sala já está cheia ou começou.');
+      if (name && nameTaken(room, name)) {
         return fail(409, 'Use um nome diferente dos outros times.');
       }
-      const member = newMember(room.members.length, name);
+      const member = newMember(room, name);
       room.members.push(member);
       room.version++;
       room.revision++;
@@ -134,35 +236,46 @@ async function handleRoom(store, code, data, token, now) {
     const member = room.members.find(candidate => candidate.token === token);
     if (!member) return fail(403, 'Sua sessão não tem acesso a esta sala.');
     if (data.op === 'leave') {
-      if (room.game) return fail(409, 'O leilão já começou. Você ainda pode sair pelo menu.');
-      if (member.id === 0) room.closed = true;
-      else room.members = room.members.filter(candidate => candidate !== member)
-        .map((candidate, id) => ({ ...candidate, id }));
+      room.members = room.members.filter(candidate => candidate !== member);
+      room.closed = room.members.length === 0;
+      room.cancelVotes = [];
+      setMembership(room.lineupReady, member.id, false);
+      if (!room.closed) actForDepartedTeams(room);
       room.version++;
       room.revision++;
       if (await store.save(room, version)) return json({});
       continue;
     }
     if (data.op === 'state') {
-      if (!advanceClock(room, now())) return json({ room: data.version === version ? null : publicRoom(room, member) });
+      if (!advanceClock(room, now()) && !upgraded) return json({ room: data.version === version ? null : publicRoom(room, member) });
     } else {
-      if (hostActions.includes(data.action) && member.id !== 0) return fail(403, 'Só o anfitrião pode fazer isso.');
+      if (hostActions.includes(data.action) && room.members[0] !== member) return fail(403, 'Só o anfitrião pode fazer isso.');
       const ownLineup = lineupActions.includes(data.action);
-      const revision = ownLineup ? room.lineupRevisions[member.id] ?? 0 : room.revision;
-      if (data.revision !== revision) {
+      const teamId = room.teamMembers.indexOf(member.id);
+      const revision = ownLineup ? room.lineupRevisions[teamId] ?? 0 : room.revision;
+      if (data.gameId !== room.gameId || (!memberActions.includes(data.action) && data.revision !== revision)) {
         return json({ error: 'A sala avançou. Confira o estado atualizado e tente novamente.', room: publicRoom(room, member) }, 409);
       }
       const timestamp = now();
-      const tick = ['play', 'speed'].includes(data.action) && advanceClock(room, timestamp);
+      const tick = ['play', 'speed', 'cancel-vote'].includes(data.action) && advanceClock(room, timestamp);
       if (!performAction(room, member, data, timestamp)) {
         if (tick) {
           room.version++;
           if (!await store.save(room, version)) continue;
         }
-        return json({ error: 'Essa ação não está disponível agora.', room: publicRoom(room, member) }, 409);
+        let error = 'Essa ação não está disponível agora.';
+        if (!room.game && data.action === 'profile') error = 'Use um nome diferente dos outros times, com até 24 caracteres, e uma cor válida.';
+        if (data.action === 'start' && !room.game && room.members.length >= 2 && room.members.every(player => player.ready)) {
+          error = 'Selecione classes com atletas suficientes para cobrir todas as posições.';
+        }
+        return json({ error, room: publicRoom(room, member) }, 409);
       }
-      if (ownLineup) room.lineupRevisions[member.id] = revision + 1;
-      else room.revision++;
+      if (ownLineup) {
+        room.lineupRevisions[teamId] = revision + 1;
+        if (data.action !== 'lineup-ready') setMembership(room.lineupReady, member.id, false);
+      }
+      else if (data.action !== 'cancel-vote' || !room.game) room.revision++;
+      actForDepartedTeams(room);
     }
     room.version++;
     if (await store.save(room, version)) return json({ room: publicRoom(room, member) });

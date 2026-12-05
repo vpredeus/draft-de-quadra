@@ -4,7 +4,8 @@
   const positions = Object.keys(roles);
   const budget = 20;
   const duration = 40;
-  const skipAllowance = 2;
+  const skipAllowance = 1;
+  const reserveCount = 5;
 
   function shuffle(items, random = Math.random) {
     const result = [...items];
@@ -20,7 +21,33 @@
   }
 
   function poolSize(teamCount, classes) {
-    return Math.min(teamCount * positions.length + 5, drawPool(classes).length);
+    return Math.min(teamCount * positions.length + reserveCount, drawPool(classes).length);
+  }
+
+  function selectOpeningPlayers(pool, teamCount) {
+    const candidates = Object.fromEntries(positions.map(role => [role, pool.filter(player => player.roles.includes(role))]));
+    const assigned = new Map();
+
+    function fill(role, visited) {
+      for (const { id } of candidates[role]) {
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const previousRole = assigned.get(id);
+        // Realoque um atleta versátil se outro puder cobrir a posição anterior.
+        if (previousRole === undefined || fill(previousRole, visited)) {
+          assigned.set(id, role);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (let team = 0; team < teamCount; team++) {
+      for (const role of positions) {
+        if (!fill(role, new Set())) return null;
+      }
+    }
+    return assigned;
   }
 
   function emptySlots(team) {
@@ -36,7 +63,7 @@
   }
 
   function skipsLeft(team) {
-    return skipAllowance - (team.skipsUsed ?? 0);
+    return Math.max(0, skipAllowance - (team.skipsUsed ?? 0));
   }
 
   function purchase(state, teamId, player, price, forced = false) {
@@ -83,12 +110,16 @@
 
   function start(names, classes, random = Math.random) {
     const teams = names.map((name, id) => ({ id, name, balance: budget, skipsUsed: 0, picks: [], roster: {} }));
-    const pool = drawPool(classes);
-    if (pool.length < teams.length * positions.length) return null;
-    const deck = shuffle(pool, random).slice(0, poolSize(teams.length, classes)).map(player => player.id);
+    const auctionLimit = teams.length * positions.length;
+    const pool = shuffle(drawPool(classes), random);
+    if (pool.length < auctionLimit) return null;
+    const opening = selectOpeningPlayers(pool, teams.length);
+    if (!opening) return null;
+    const reserves = pool.filter(player => !opening.has(player.id)).slice(0, reserveCount).map(player => player.id);
+    const deck = [...shuffle([...opening.keys()], random), ...reserves];
     const state = {
       phase: 'auction', teams, deck, cursor: 0,
-      auctionLimit: teams.length * 4, nextDealer: Math.floor(random() * teams.length),
+      auctionLimit, nextDealer: Math.floor(random() * teams.length),
       lot: null, sales: [], fixtures: [], matchIndex: 0,
     };
     reveal(state);
@@ -325,7 +356,7 @@
 
   globalThis.DraftGame = {
     budget, roles, positions, duration, start, emptySlots, maxBid, poolSize,
-    bid, pass, skip, canSkip, skipsLeft, nextLot, setPosition, suggestLineup, startLeague, addReturnFixtures,
+    bid, pass, skip, canSkip, skipAllowance, skipsLeft, nextLot, setPosition, suggestLineup, startLeague, addReturnFixtures,
     playMinute, nextMatch, standings, compareStandings,
   };
 })();

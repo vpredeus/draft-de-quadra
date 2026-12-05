@@ -12,6 +12,7 @@ const classes = ['Atual', 'Lenda', 'Brasileirão', 'Champions League'];
 const teamNames = ['Verde', 'Vermelho', 'Azul', 'Amarelo'];
 
 function roomClient(send, url = roomUrl) {
+  const gameIds = new Map();
   async function request(data, status, session) {
     const headers = { 'Content-Type': 'application/json' };
     if (session) headers.Authorization = `Bearer ${session.token}`;
@@ -21,26 +22,33 @@ function roomClient(send, url = roomUrl) {
     const body = await response.json();
     assert.ok([status].flat().includes(response.status),
       `${data.op}/${data.action ?? ''}: esperava ${status}, recebeu ${response.status} ${body.error ?? ''}`);
+    if (body.room) gameIds.set(body.room.code, body.room.gameId);
     return body;
   }
 
   return {
     request,
-    create: limit => request({ op: 'create', limit, name: teamNames[0], classes }, 201),
+    create: () => request({ op: 'create' }, 201),
     join: (host, name, status = 201) => request({ op: 'join', code: host.room.code, name }, status),
     state: async (session, version) => (await request({ op: 'state', version }, 200, session)).room,
     action: async (session, revision, action, fields, status = 200) =>
-      (await request({ op: 'action', revision, action, ...fields }, status, session)).room,
+      (await request({ op: 'action', revision, action, gameId: gameIds.get(session.room.code), ...fields }, status, session)).room,
   };
 }
 
 async function startAuction(api, count) {
-  const host = await api.create(count);
+  const host = await api.create();
   const guests = [];
   for (const name of teamNames.slice(1, count)) guests.push(await api.join(host, name));
+  const sessions = [host, ...guests];
+  await markReady(api, sessions);
   const lobby = await api.state(host);
-  const room = await api.action(host, lobby.revision, 'start');
-  return { host, sessions: [host, ...guests], room };
+  const room = await api.action(host, lobby.revision, 'start', { classes });
+  return { host, sessions, room };
+}
+
+function markReady(api, sessions) {
+  return Promise.all(sessions.map(session => api.action(session, undefined, 'ready', { value: true })));
 }
 
 async function finishAuction(api, sessions, room) {
@@ -74,11 +82,14 @@ async function suggestLineups(api, sessions) {
   return room;
 }
 
-test('lobby: vagas concorrentes, sessão individual e encerramento', async () => {
+test('lobby com vagas dinâmicas: concorrência, sessão individual e troca de anfitrião', async () => {
   const api = roomClient(roomHandler(memoryStore()));
-  const host = await api.create(2);
-  await api.action(host, host.room.revision, 'start', {}, 409);
-  await api.join(host, '  VERDE  ', 409);
+  const host = await api.create();
+  assert.equal(host.room.members[0].name, 'Time 1');
+  await api.action(host, host.room.revision, 'start', { classes }, 409);
+  await api.join(host, '  TIME 1  ', 409);
+  const first = await api.join(host);
+  const second = await api.join(host, 'Vermelho');
   const outcomes = await Promise.all(['Azul', 'Amarelo'].map(name => api.join(host, name, [201, 409])));
   const winners = outcomes.filter(result => result.token);
   assert.equal(winners.length, 1);
@@ -86,19 +97,63 @@ test('lobby: vagas concorrentes, sessão individual e encerramento', async () =>
 
   const [guest] = winners;
   const lobby = await api.state(host);
-  assert.deepEqual(lobby.members, [{ id: 0, name: 'Verde' }, { id: 1, name: guest.room.members[1].name }]);
+  assert.equal(lobby.members.length, 4);
+  assert.ok(lobby.members.every(member => !('token' in member)));
   assert.equal(lobby.me.host, true);
   assert.equal((await api.state(guest)).me.host, false);
   assert.equal(await api.state(guest, lobby.version), null);
-  await api.action(guest, lobby.revision, 'start', {}, 403);
+  await api.action(guest, lobby.revision, 'start', { classes }, 403);
   await api.request({ op: 'state', code: lobby.code }, 403);
 
-  await api.request({ op: 'leave' }, 200, guest);
-  const replacement = await api.join(host, 'Reposição');
-  assert.equal(replacement.room.me.id, 1);
-  await api.request({ op: 'state' }, 403, guest);
   await api.request({ op: 'leave' }, 200, host);
-  await api.request({ op: 'state' }, 404, replacement);
+  assert.equal((await api.state(first)).me.host, true);
+  assert.equal((await api.state(second)).me.id, second.room.me.id);
+  await api.request({ op: 'state' }, 403, host);
+  const replacement = await api.join(host, 'Reposição');
+  assert.ok(replacement.room.me.id > guest.room.me.id);
+  for (const session of [first, second, guest, replacement]) await api.request({ op: 'leave' }, 200, session);
+  await api.request({ op: 'state' }, 404, guest);
+});
+
+test('edição de perfil volta a aguardar prontidão e o anfitrião escolhe as classes ao iniciar', async () => {
+  const api = roomClient(roomHandler(memoryStore()));
+  const host = await api.create();
+  const guest = await api.join(host);
+  await markReady(api, [host, guest]);
+  await api.action(guest, undefined, 'profile', { name: 'Time 1', color: 'roxo' }, 409);
+  const edited = await api.action(guest, undefined, 'profile', { name: ' Esquadrão   Roxo ', color: 'roxo' });
+  assert.equal(edited.members[1].name, 'Esquadrão Roxo');
+  assert.equal(edited.members[1].color, 'roxo');
+  assert.equal(edited.members[1].ready, false);
+  assert.equal(edited.members[0].ready, true);
+  await api.action(host, edited.revision, 'start', { classes }, 409);
+  await markReady(api, [guest]);
+  const accepted = await api.state(host);
+  await api.action(host, accepted.revision, 'start', { classes: ['Inexistente'] }, 409);
+  const room = await api.action(host, accepted.revision, 'start', { classes: ['Lenda'] });
+  assert.deepEqual(room.classes, ['Lenda']);
+  assert.equal(room.game.teams[1].color, 'roxo');
+  assert.equal(room.game.teams[1].name, 'Esquadrão Roxo');
+  await api.action(guest, undefined, 'profile', { name: 'Mudança', color: 'azul' }, 409);
+});
+
+test('salas persistidas antes da atualização mantêm código, sessão e anfitrião', async () => {
+  const store = memoryStore();
+  const code = 'LEGACY';
+  const token = 'a'.repeat(32);
+  await store.create({
+    code, limit: 2, classes: ['Atual'], members: [{ id: 0, name: 'Veterano', token }],
+    version: 2, revision: 2, game: null, lineupRevisions: [], clock: { nextAt: null, speed: 1 },
+  });
+  const api = roomClient(roomHandler(store));
+  const host = { token, room: { code } };
+  const migrated = await api.state(host, 2);
+  assert.equal(migrated.version, 3);
+  assert.equal(migrated.limit, 4);
+  assert.equal(migrated.members[0].name, 'Veterano');
+  assert.equal(migrated.me.host, true);
+  assert.equal(await api.state(host, migrated.version), null);
+  assert.equal((await api.join(host)).room.me.id, 1);
 });
 
 test('salas expiram após 24 horas sem alterações, mesmo com consultas de estado', async t => {
@@ -106,7 +161,7 @@ test('salas expiram após 24 horas sem alterações, mesmo com consultas de esta
   let now = 10_000;
   t.mock.method(Date, 'now', () => now);
   const api = roomClient(roomHandler(memoryStore()));
-  const host = await api.create(2);
+  const host = await api.create();
   now += day - 1;
   const guest = await api.join(host, 'Renovação');
   now += day - 1;
@@ -139,6 +194,75 @@ test('leilão: baralho oculto, um pulo por time, vez e proteção contra lance d
   assert.equal(stale.revision, accepted.revision);
 });
 
+test('votação unânime, retirada de voto e volta à mesma sala', async () => {
+  const api = roomClient(roomHandler(memoryStore()));
+  const { host, sessions, room: auction } = await startAuction(api, 3);
+  const [, guest, last] = sessions;
+  const vote = (session, value) => api.action(session, undefined, 'cancel-vote', { value });
+  const first = await vote(host, true);
+  assert.equal(first.game.phase, 'auction');
+  assert.deepEqual(first.members.map(member => member.cancelVote), [true, false, false]);
+  await vote(host, false);
+  await Promise.all([vote(guest, true), vote(last, true)]);
+  const undecided = await api.state(host);
+  assert.ok(undecided.game);
+  assert.deepEqual(undecided.members.map(member => member.cancelVote), [false, true, true]);
+  const ended = await vote(host, true);
+  assert.equal(ended.code, auction.code);
+  assert.equal(ended.game, null);
+  assert.equal(ended.lastGame, null);
+  assert.ok(ended.members.every(member => !member.cancelVote && !member.ready));
+  assert.equal((await api.state(last)).game, null);
+
+  await markReady(api, sessions);
+  const ready = await api.state(host);
+  const replay = await api.action(host, ready.revision, 'start', { classes });
+  assert.ok(replay.gameId > auction.gameId);
+  await api.action(guest, undefined, 'cancel-vote', { gameId: auction.gameId, value: true }, 409);
+  assert.ok((await api.state(guest)).members.every(member => !member.cancelVote));
+});
+
+test('voto feito na escalação pode ser concluído durante a partida e zera o relógio', async () => {
+  let now = 10_000;
+  const api = roomClient(roomHandler(memoryStore(), () => now));
+  const { host, sessions, room } = await startAuction(api, 2);
+  const [, guest] = sessions;
+  await finishAuction(api, sessions, room);
+  const pendingVote = await api.action(host, undefined, 'cancel-vote', { value: true });
+  assert.equal(pendingVote.game.phase, 'lineups');
+  await suggestLineups(api, sessions);
+  await Promise.all(sessions.map(session => api.action(session, 1, 'lineup-ready', { value: true })));
+  const ready = await api.state(host);
+  const fixtures = await api.action(host, ready.revision, 'start-league');
+  await api.action(host, fixtures.revision, 'play');
+  now += 2_100;
+  const live = await api.state(guest);
+  assert.equal(live.game.fixtures[0].minute, 3);
+  const cancelled = await api.action(guest, undefined, 'cancel-vote', { value: true });
+  assert.equal(cancelled.game, null);
+  assert.deepEqual(cancelled.clock, { nextAt: null, speed: 1 });
+});
+
+test('sair durante o leilão transfere o anfitrião e mantém a partida jogável', async () => {
+  const api = roomClient(roomHandler(memoryStore()));
+  const { host, sessions, room } = await startAuction(api, 3);
+  const [, nextHost, guest] = sessions;
+  let opening = room;
+  for (let i = 0; opening.game.lot.turn !== 0 && i < 2; i++) {
+    opening = await api.action(sessions[opening.game.lot.turn], opening.revision, 'skip');
+  }
+  assert.equal(opening.game.lot.turn, 0);
+  await api.request({ op: 'leave' }, 200, host);
+  const after = await api.state(nextHost);
+  assert.equal(after.me.host, true);
+  assert.equal(after.me.teamId, 1);
+  assert.notEqual(after.game.lot.turn, 0);
+  assert.deepEqual(after.game.lot.bid, { team: 0, price: 1 });
+  assert.equal(after.game.teams.length, 3);
+  await api.action(guest, after.revision, 'next-lot', {}, 403);
+  await api.request({ op: 'state' }, 403, host);
+});
+
 for (const count of [2, 3, 4]) {
   test(`campeonato online completo com ${count} times`, async () => {
     let now = 10_000;
@@ -151,8 +275,18 @@ for (const count of [2, 3, 4]) {
     assert.ok(lineups.game.teams.every(team => team.picks.length === 5 && team.balance >= 0));
     await api.action(host, lineups.revision, 'start-league', {}, 409);
     await api.action(sessions[1], 0, 'lineup', { role: 'GOL', value: picks[0] }, 409);
+    await api.action(sessions[1], 0, 'lineup-ready', { value: true }, 409);
 
-    const ready = await suggestLineups(api, sessions);
+    const suggested = await suggestLineups(api, sessions);
+    await api.action(host, suggested.revision, 'start-league', {}, 409);
+    await Promise.all(sessions.map(session => api.action(session, 1, 'lineup-ready', { value: true })));
+    const selected = (await api.state(sessions[1])).game.teams[1].roster.GOL.player;
+    const edited = await api.action(sessions[1], 2, 'lineup', { role: 'GOL', value: null });
+    assert.equal(edited.members[1].lineupReady, false);
+    await api.action(host, edited.revision, 'start-league', {}, 409);
+    await api.action(sessions[1], 3, 'lineup', { role: 'GOL', value: selected });
+    await api.action(sessions[1], 4, 'lineup-ready', { value: true });
+    const ready = await api.state(host);
     let room = await api.action(host, ready.revision, 'start-league');
     const pairs = room.game.fixtures.map(({ home, away }) => `${home}:${away}`);
     assert.equal(pairs.length, count * (count - 1));
@@ -177,22 +311,29 @@ for (const count of [2, 3, 4]) {
       assert.equal(room.clock.nextAt, now + 175);
       now += 7_000;
       room = await api.state(sessions.at(-1));
-      const result = room.game.fixtures[index];
+      const result = (room.game ?? room.lastGame).fixtures[index];
       assert.equal(result.done, true);
       assert.equal(result.minute, 40);
       assert.equal(room.clock.nextAt, null);
       assert.deepEqual(result.events.filter(event => event.type === 'half').map(event => event.minute), [20]);
       assert.deepEqual(result.score, [result.home, result.away].map(team =>
         result.events.filter(event => event.type === 'goal' && event.team === team).length));
-      assert.deepEqual((await api.state(host)).game.fixtures[index], result);
-      room = await api.action(host, room.revision, 'next-match');
+      const synced = await api.state(host);
+      assert.deepEqual((synced.game ?? synced.lastGame).fixtures[index], result);
+      if (index < pairs.length - 1) room = await api.action(host, room.revision, 'next-match');
     }
 
-    assert.equal(room.game.phase, 'results');
-    const table = globalThis.DraftGame.standings(room.game);
+    assert.equal(room.game, null);
+    assert.equal(room.code, auction.code);
+    assert.equal(room.lastGame.phase, 'results');
+    const table = globalThis.DraftGame.standings(room.lastGame);
     assert.ok(table.every(row => row.played === (count - 1) * 2 && row.points === row.win * 3 + row.draw));
     const views = await Promise.all(sessions.map(session => api.state(session)));
-    for (const view of views) assert.deepEqual(view.game, room.game);
+    for (const view of views) {
+      assert.equal(view.game, null);
+      assert.deepEqual(view.lastGame, room.lastGame);
+      assert.ok(view.members.every(member => !member.ready));
+    }
   });
 }
 

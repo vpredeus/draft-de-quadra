@@ -40,6 +40,7 @@
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[name]}</svg>`;
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const money = value => `R$ ${value}`;
+  const skipsLabel = count => `${count} ${count === 1 ? 'pulo' : 'pulos'}`;
   const button = (label, action, options = {}) => `<button type="button" class="button ${options.style ?? 'primary'}" data-action="${action}" ${options.disabled ? 'disabled' : ''}>${options.before ? icon(options.before) : ''}<span>${label}</span>${options.after ? icon(options.after) : ''}</button>`;
   const teamStyle = ({ id, color }) => {
     const { fill, ink, wash } = palette[Object.hasOwn(palette, color) ? color : defaultColors[id]];
@@ -150,7 +151,7 @@
     <section class="game-guide" aria-labelledby="guide-title">
       <h2 id="guide-title">Da mesa à quadra</h2>
       <div class="guide-grid">
-        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou usa um dos dois pulos. Os outros times podem aumentar o lance ou passar.')}
+        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou usa um pulo disponível. Os outros times podem aumentar o lance ou passar.')}
         ${guideCard('shirt', 'Escale os cinco', 'Compre os atletas e distribua as posições após o leilão. As vagas restantes custam R$ 1 cada.')}
         ${guideCard('trophy', 'Dispute o título', 'Enfrente cada adversário em casa e fora. Acompanhe gols, cartões e defesas na simulação.')}
       </div>
@@ -171,7 +172,10 @@
 
   function poolMessage() {
     const size = game.poolSize(count, [...drawClasses]);
-    return `${icon('ball')} ${size ? `${size} atletas no sorteio · Jogadas no mesmo aparelho` : 'Marque pelo menos uma classe para começar.'}`;
+    const lots = count * game.positions.length;
+    if (!drawClasses.size) return `${icon('ball')} Marque pelo menos uma classe para começar.`;
+    if (size < lots) return `${icon('ball')} Marque mais categorias para completar os elencos.`;
+    return `${icon('ball')} ${lots} atletas no leilão · ${size - lots} reservas`;
   }
 
   function guideCard(symbol, title, description) {
@@ -187,8 +191,7 @@
   }
 
   function rosterCard(team) {
-    const jumps = game.skipsLeft(team);
-    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados · ${jumps} ${jumps === 1 ? 'pulo' : 'pulos'}`)}
+    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados · ${skipsLabel(game.skipsLeft(team))}`)}
       <ul>${team.picks.map(pick => `<li>${portrait(players[pick.player])}<span>${players[pick.player].name}</span><small>${money(pick.price)}</small></li>`).join('') || '<li class="roster-empty">Nenhum atleta comprado</li>'}</ul></article>`;
   }
 
@@ -359,8 +362,8 @@
 
   function openRules() {
     openDialog('Como jogar', `<ol class="rules-list">
-      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Marque Atuais, Lendas, Brasileirão ou Champions League. Cada atleta conta uma vez, mesmo quando pertence a mais de uma classe selecionada.</li>
-      <li><strong>Dê os lances por turno.</strong> Cada time tem dois pulos por leilão para quando for dealer. Ao pular, outro time pode abrir o lance. Se o atleta for necessário para fechar os elencos, o dealer precisa dar um lance. Depois da abertura, passar continua disponível sem gastar pulo.</li>
+      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Marque Atuais, Lendas, Brasileirão ou Champions League. Cada atleta conta uma vez no sorteio. Os lotes incluem atletas suficientes para cobrir todas as posições, e até cinco atletas de reserva podem completar os elencos.</li>
+      <li><strong>Dê os lances por turno.</strong> Cada time tem ${skipsLabel(game.skipAllowance)} por leilão para quando for dealer. Ao pular, outro time pode abrir o lance. Se o atleta for necessário para fechar os elencos, o dealer precisa dar um lance. Depois da abertura, passar continua disponível sem gastar pulo.</li>
       <li><strong>Complete o quinteto.</strong> Ao fim do leilão, o jogo usa R$ 1 por vaga aberta para comprar os atletas restantes. Depois, distribua os cinco atletas livremente entre goleiro, fixo, alas e pivô.</li>
       <li><strong>Dispute a liga.</strong> Cada time enfrenta os demais em jogos de ida e volta, com o mando invertido. As partidas simulam 40 minutos acelerados. Vitória vale 3 pontos e empate vale 1.</li>
     </ol><p class="table-note">As notas são adaptações para o jogo. <a href="assets/ft_jogadores/creditos.html">Créditos das fotos</a></p>`);
@@ -565,7 +568,12 @@
         return;
       }
       state = game.start(teamNames, [...drawClasses]);
-      if (!state) return;
+      if (!state) {
+        const error = document.querySelector('#setup-error');
+        error.hidden = false;
+        error.textContent = 'As categorias selecionadas não têm atletas suficientes para cobrir todas as posições. Marque mais categorias e tente novamente.';
+        return;
+      }
       state.teams.forEach(team => { team.color = setupColors[team.id]; });
       save();
       render(true);

@@ -102,8 +102,10 @@ input, select { min-width: 0; }
 .room-form .era-field { margin: 0 0 4px; }
 .online-panel .room-help { margin: 10px 0 0; font-size: 13px; }
 .online-status { margin-bottom: 12px; padding: 8px 12px; border-left: 3px solid #65946d; border-radius: 4px; background: #e4eddd; font-size: 14px; font-weight: 700; }
-.online-status:empty { display: none; }
+.online-status:empty, .room-dialog-error:empty { display: none; }
 .room-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding: 9px 11px; }
+.room-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.room-header .room-controls { justify-content: flex-end; }
 .room-header strong, .room-header span { display: block; overflow-wrap: anywhere; }
 .room-header div > span, .room-members small { font-size: 12px; color: var(--muted); }
 .room-header .button { flex-shrink: 0; min-height: 36px; padding: 5px 10px; font-size: 13px; }
@@ -111,6 +113,7 @@ input, select { min-width: 0; }
 .room-members ul { display: grid; gap: 6px; list-style: none; padding: 0; margin: 9px 0; }
 .room-members li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .room-members .team-badge { width: 27px; height: 27px; border-radius: 6px; font-size: 14px; }
+.room-members + .room-controls { margin-top: 16px; }
 .setup { padding: 28px 29px 27px; box-shadow: 0 10px 22px #14351d09; }
 .feature-icon { display: inline-grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: #e7f2d9; color: #2b5739; }
 .setup-intro h2 { margin-top: 9px; font-size: 29px; line-height: 1.2; letter-spacing: -.047em; }

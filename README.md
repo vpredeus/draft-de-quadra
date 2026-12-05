@@ -16,7 +16,11 @@ O simulador usa as notas dos atletas para influenciar os lances. Você pode paus
 
 ## Salas online
 
-O anfitrião escolhe o número de times e as categorias, cria a sala e envia o código ou o link do convite. Cada amigo entra com o nome do seu time. Quando todas as vagas estiverem preenchidas, o anfitrião começa o leilão e conduz a troca de lotes e partidas. Cada pessoa dá lances quando chega sua vez, escala seu próprio time e acompanha a mesma simulação e classificação.
+A sala aceita de dois a quatro jogadores por código ou link. Na espera, cada jogador pode mudar o nome e a cor do time e indicar que está pronto. Quando todos estiverem prontos, o anfitrião escolhe as classes do sorteio e começa o leilão com quem estiver na sala.
+
+Cada jogador dá lances na sua vez e confirma a própria escalação. O anfitrião sorteia os confrontos depois dessas confirmações e conduz a simulação. A lista de jogadores fica disponível durante o campeonato. Se o anfitrião sair da sala, o próximo jogador que entrou assume. Um time cujo jogador sai durante o campeonato continua no sorteio de confrontos, com lance mínimo nas aberturas, passes nas disputas e escalação automática.
+
+No campeonato, **Cancelar partida** abre uma votação. Todos os jogadores da sala precisam aprovar para voltar à espera. Ao terminar a última partida, todos voltam à mesma sala automaticamente e podem consultar a classificação anterior ou marcar que estão prontos para outro campeonato.
 
 Recarregar a página na mesma aba recupera seu time. A sala expira após 24 horas sem alterações. A simulação tem um relógio compartilhado, e os navegadores consultam o servidor a cada segundo enquanto a sala está aberta.
 
@@ -32,7 +36,7 @@ Abra [localhost:3000](http://localhost:3000/#online). Crie uma sala numa janela 
 
 ### Rodar os testes de regressão
 
-Na raiz, rode `node --test`. A suíte usa o Node.js 22 ou mais recente, sem dependências externas. Ela inicia o servidor local em uma porta livre e verifica a API HTTP, as regras de acesso à sala, o leilão, as escalações e campeonatos completos com 2, 3 e 4 times.
+Na raiz, rode `node --test`. A suíte usa o Node.js 22 ou mais recente, sem dependências externas. Ela verifica a API HTTP, a prontidão, a troca de anfitrião, o cancelamento por votação e campeonatos completos com 2, 3 e 4 times.
 
 ### Publicar na Vercel
 

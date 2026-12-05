@@ -1,5 +1,6 @@
 // As posições e notas são adaptações para o jogo de futsal.
 // Referência da geração atual: https://www.fifa.com/en/articles/fifa-world-cup-2026-squads-confirmed
+// Brasileirão Série A: https://www.cbf.com.br/futebol-brasileiro/atletas/campeonato-brasileiro/serie-a/2026
 (() => {
   const roster = [
     ['Alisson', 'Brasil', 'Atual', ['GOL'], 90],
@@ -52,9 +53,37 @@
     ['Roberto Carlos', 'Brasil', 'Lenda', ['FIX', 'AE'], 94],
     ['Diego Maradona', 'Argentina', 'Lenda', ['AD', 'AE'], 97],
     ['Johan Cruyff', 'Países Baixos', 'Lenda', ['AE', 'PIV'], 96],
+    ['Arrascaeta', 'Uruguai', 'Atual', ['AD', 'AE'], 93, 'Brasileirão'],
+    ['Gustavo Gómez', 'Paraguai', 'Atual', ['FIX'], 91, 'Brasileirão'],
+    ['Pedro', 'Brasil', 'Atual', ['PIV'], 92, 'Brasileirão'],
+    ['Weverton', 'Brasil', 'Atual', ['GOL'], 89, 'Brasileirão'],
+    ['Hulk', 'Brasil', 'Atual', ['AD', 'PIV'], 92, 'Brasileirão'],
+    ['Gabigol', 'Brasil', 'Atual', ['AD', 'PIV'], 90, 'Brasileirão'],
+    ['Bruno Henrique', 'Brasil', 'Atual', ['AE', 'PIV'], 90, 'Brasileirão'],
+    ['Everton Ribeiro', 'Brasil', 'Atual', ['AD', 'AE'], 90, 'Brasileirão'],
+    ['Alan Patrick', 'Brasil', 'Atual', ['FIX', 'AD'], 89, 'Brasileirão'],
+    ['Luciano', 'Brasil', 'Atual', ['AD', 'PIV'], 89, 'Brasileirão'],
+    ['Vitor Roque', 'Brasil', 'Atual', ['AE', 'PIV'], 89, 'Brasileirão'],
+    ['Lucas Paquetá', 'Brasil', 'Atual', ['FIX', 'AE'], 90, 'Brasileirão'],
+    ['Agustín Rossi', 'Argentina', 'Atual', ['GOL'], 88, 'Brasileirão'],
+    ['Renato Augusto', 'Brasil', 'Aposentado', ['FIX', 'AD'], 92, 'Brasileirão'],
+    ['Craque Neto', 'Brasil', 'Aposentado', ['AD', 'AE'], 92, 'Brasileirão'],
+    ['Diego Ribas', 'Brasil', 'Aposentado', ['FIX', 'AD'], 90, 'Brasileirão'],
+    ['Fred', 'Brasil', 'Aposentado', ['PIV'], 92, 'Brasileirão'],
+    ['Rogério Ceni', 'Brasil', 'Aposentado', ['GOL'], 94, 'Brasileirão'],
+    ['Marcos', 'Brasil', 'Aposentado', ['GOL'], 93, 'Brasileirão'],
+    ['Zico', 'Brasil', 'Aposentado', ['AD', 'AE'], 97, 'Brasileirão'],
+    ['Roberto Dinamite', 'Brasil', 'Aposentado', ['PIV'], 95, 'Brasileirão'],
+    ['Edmundo', 'Brasil', 'Aposentado', ['AE', 'PIV'], 94, 'Brasileirão'],
+    ['Djalminha', 'Brasil', 'Aposentado', ['AD', 'AE'], 93, 'Brasileirão'],
+    ['Alex', 'Brasil', 'Aposentado', ['AD', 'AE'], 94, 'Brasileirão'],
+    ['Miranda', 'Brasil', 'Aposentado', ['FIX'], 91, 'Brasileirão'],
+    ['Filipe Luís', 'Brasil', 'Aposentado', ['FIX', 'AE'], 91, 'Brasileirão'],
+    ['Diego Tardelli', 'Brasil', 'Aposentado', ['AE', 'PIV'], 90, 'Brasileirão'],
+    ['Ricardo Oliveira', 'Brasil', 'Aposentado', ['PIV'], 90, 'Brasileirão'],
   ];
 
-  globalThis.DraftPlayers = roster.map(([name, country, era, roles, rating], id) => ({
-    id, name, country, era, roles, rating,
+  globalThis.DraftPlayers = roster.map(([name, country, era, roles, rating, drawClass = era], id) => ({
+    id, name, country, era, roles, rating, drawClass,
   }));
 })();

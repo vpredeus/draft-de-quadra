@@ -14,8 +14,12 @@
     return result;
   }
 
-  function poolSize(teamCount, eras) {
-    return Math.min(teamCount * positions.length + 5, players.filter(player => eras.includes(player.era)).length);
+  function drawPool(classes) {
+    return players.filter(player => classes.includes(player.drawClass));
+  }
+
+  function poolSize(teamCount, classes) {
+    return Math.min(teamCount * positions.length + 5, drawPool(classes).length);
   }
 
   function emptySlots(team) {
@@ -66,11 +70,11 @@
     state.nextDealer = (dealer + 1) % state.teams.length;
   }
 
-  function start(names, eras, random = Math.random) {
+  function start(names, classes, random = Math.random) {
     const teams = names.map((name, id) => ({ id, name, balance: budget, picks: [], roster: {} }));
-    const pool = players.filter(player => eras.includes(player.era));
+    const pool = drawPool(classes);
     if (pool.length < teams.length * positions.length) return null;
-    const deck = shuffle(pool, random).slice(0, poolSize(teams.length, eras)).map(player => player.id);
+    const deck = shuffle(pool, random).slice(0, poolSize(teams.length, classes)).map(player => player.id);
     const state = {
       phase: 'auction', teams, deck, cursor: 0,
       auctionLimit: teams.length * 4, nextDealer: Math.floor(random() * teams.length),
@@ -147,6 +151,20 @@
     return true;
   }
 
+  function createFixture(home, away, round, leg) {
+    return { home, away, round, leg, minute: 0, score: [0, 0], events: [], cards: [{}, {}], done: false };
+  }
+
+  function addReturnFixtures(fixtures) {
+    if (!fixtures.length || fixtures.some(match => match.leg === 'volta')) return;
+    const lastRound = fixtures.at(-1).round;
+    const returnFixtures = fixtures.map(match => {
+      match.leg = 'ida';
+      return createFixture(match.away, match.home, match.round + lastRound, 'volta');
+    });
+    fixtures.push(...returnFixtures);
+  }
+
   function startLeague(state, random = Math.random) {
     if (state.phase !== 'lineups' || state.teams.some(team => emptySlots(team).length)) return false;
     const order = shuffle(state.teams.map(team => team.id), random);
@@ -156,10 +174,11 @@
         const home = order[index];
         const away = order[order.length - 1 - index];
         if (home === null || away === null) continue;
-        state.fixtures.push({ home, away, round, minute: 0, score: [0, 0], events: [], cards: [{}, {}], done: false });
+        state.fixtures.push(createFixture(home, away, round, 'ida'));
       }
       order.splice(1, 0, order.pop());
     }
+    addReturnFixtures(state.fixtures);
     state.phase = 'league';
     return true;
   }
@@ -265,6 +284,6 @@
 
   globalThis.DraftGame = {
     budget, roles, positions, duration, start, emptySlots, maxBid, poolSize,
-    bid, pass, nextLot, setPosition, suggestLineup, startLeague, playMinute, nextMatch, standings, compareStandings,
+    bid, pass, nextLot, setPosition, suggestLineup, startLeague, addReturnFixtures, playMinute, nextMatch, standings, compareStandings,
   };
 })();

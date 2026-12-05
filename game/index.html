@@ -14,15 +14,18 @@
 <body>
   <header class="site-header">
     <div class="container top-bar">
-      <button class="brand" type="button" data-action="home" aria-label="Draft de Quadra, início"></button>
-      <nav id="steps" aria-label="Etapas da sessão"></nav>
+      <a class="brand" href="#" aria-label="Draft de Quadra, início"></a>
+      <nav id="steps" aria-label="Etapas da sessão" hidden></nav>
       <button class="rules-button" type="button" data-action="rules">Como jogar</button>
     </div>
   </header>
   <main class="container main" id="app" tabindex="-1"></main>
   <footer class="container site-footer">
     <span class="footer-brand">DRAFT DE QUADRA</span>
-    <span>Jogo local <span class="footer-dot">·</span> Créditos fictícios</span>
+    <div class="footer-actions">
+      <span>Créditos fictícios</span>
+      <button type="button" id="restart-session" data-action="restart" hidden>Novo campeonato</button>
+    </div>
   </footer>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 </body>

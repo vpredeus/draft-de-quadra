@@ -1,10 +1,10 @@
 # Draft de Quadra
 
-Jogo de futsal para 2 a 4 pessoas no mesmo aparelho. Leiloe atletas reais, monte seu quinteto e acompanhe o campeonato lance a lance.
+Jogo de futsal para 2 a 4 pessoas no mesmo aparelho ou em uma sala online. Leiloe atletas reais, monte seu quinteto e acompanhe o campeonato lance a lance.
 
 ## Como jogar
 
-Abra `game/index.html` no navegador e escolha **Jogar local**. O jogo roda com HTML, CSS e JavaScript, sem instalação ou conta. A opção **Jogar online** mostra o status das salas em desenvolvimento. [Abrir o jogo](game/index.html)
+Para jogar no mesmo aparelho, abra `game/index.html` no navegador e escolha **Jogar local**. Para jogar com amigos em outros aparelhos, acesse uma instalação com a API configurada e escolha **Jogar online**.
 
 1. Dê um nome para cada time e escolha entre **Atuais**, **Lendas**, **Brasileirão** e **Champions League**. A classe europeia inclui quem jogou a Champions League, suas eliminatórias oficiais ou a antiga Copa dos Campeões. O sorteio inclui quem pertence a pelo menos uma classe selecionada e conta cada atleta uma única vez. Ronaldinho, por exemplo, está em **Lendas**, **Brasileirão** e **Champions League**.
 2. O leilão tem cinco lotes por time e sorteia atletas suficientes para cobrir todas as posições. Com três times, os 15 lotes incluem pelo menos três goleiros, três fixos, três alas direitos, três alas esquerdos e três pivôs, sempre com atletas distintos. Até cinco reservas são sorteadas entre os demais atletas das categorias escolhidas, sem cota por posição.
@@ -12,7 +12,33 @@ Abra `game/index.html` no navegador e escolha **Jogar local**. O jogo roda com H
 4. Distribua seus cinco atletas livremente entre goleiro, fixo, ala direito, ala esquerdo e pivô.
 5. Sorteie os confrontos. Cada equipe enfrenta as demais duas vezes, uma em casa e outra fora. A quadra mostra a escalação e marca gols, assistências e cartões junto aos retratos. Ao fim, confira os resultados e a classificação.
 
-O simulador usa as notas dos atletas para influenciar os lances. Você pode pausar ou acelerar as partidas, e o navegador salva o progresso da sessão.
+O simulador usa as notas dos atletas para influenciar os lances. Você pode pausar ou acelerar as partidas. No modo local, o navegador salva o progresso da sessão.
+
+## Salas online
+
+O anfitrião escolhe o número de times e as categorias, cria a sala e envia o código ou o link do convite. Cada amigo entra com o nome do seu time. Quando todas as vagas estiverem preenchidas, o anfitrião começa o leilão e conduz a troca de lotes e partidas. Cada pessoa dá lances quando chega sua vez, escala seu próprio time e acompanha a mesma simulação e classificação.
+
+Recarregar a página na mesma aba recupera seu time. A sala expira após 24 horas sem alterações. A simulação tem um relógio compartilhado, e os navegadores consultam o servidor a cada segundo enquanto a sala está aberta.
+
+### Testar no computador
+
+Rode o comando abaixo na raiz do repositório com Node.js 22 ou mais recente.
+
+```sh
+node game/server/local.mjs
+```
+
+Abra [localhost:3000](http://localhost:3000/#online). Crie uma sala numa janela e entre pelo código em outra janela anônima. Nesse servidor de teste, as salas ficam em memória até o servidor ser desligado.
+
+### Rodar os testes de regressão
+
+Na raiz, rode `node --test`. A suíte usa o Node.js 22 ou mais recente, sem dependências externas. Ela inicia o servidor local em uma porta livre e verifica a API HTTP, as regras de acesso à sala, o leilão, as escalações e campeonatos completos com 2, 3 e 4 times.
+
+### Publicar na Vercel
+
+1. No projeto da Vercel, use `game` como **Root Directory** e **Other** como **Framework Preset**. Deixe o comando de build e o diretório de saída nos padrões do projeto estático.
+2. Em **Settings → Environment Variables**, confira se a integração do Upstash adicionou `KV_REST_API_URL` e `KV_REST_API_TOKEN` ao ambiente **Preview**. A API também aceita o par `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` para configuração manual. Use o token REST com permissão de escrita. [Integração do Upstash com a Vercel](https://upstash.com/docs/redis/howto/vercelintegration)
+3. Faça um novo deploy de prévia. Abra **Jogar online**, crie uma sala e entre com outro time em uma janela anônima. A [Vercel Function](https://vercel.com/docs/functions/runtimes/node-js) em `game/api/room.mjs` usa o Redis para compartilhar a sala entre os aparelhos. Ao publicar no site principal, confira as mesmas variáveis no ambiente **Production**.
 
 ## Estrutura
 
@@ -23,8 +49,11 @@ O simulador usa as notas dos atletas para influenciar os lances. Você pode paus
     ├── index.html       # Entrada do jogo
     ├── app.js           # Interface, escalação e quadra ao vivo
     ├── game.js          # Regras do leilão e simulador de partidas
+    ├── online.js        # Conexão do navegador com a sala
     ├── players.js       # Catálogo de atletas
     ├── styles.css       # Estilos e layout responsivo
+    ├── api/             # Entrada da API no Vercel
+    ├── server/          # Estado compartilhado e servidor de teste
     └── assets/          # Imagens, retratos, fontes e créditos
 ```
 

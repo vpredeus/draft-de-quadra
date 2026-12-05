@@ -145,7 +145,8 @@
         <h1 id="online-title">Sala ${room.code}</h1>
         <div class="room-controls">
           ${button('Copiar link do convite', 'copy-invite', { style: 'secondary' })}
-          ${button('Editar meu time', 'edit-profile', { style: 'secondary' })}
+          ${button('Editar nome', 'edit-profile', { style: 'secondary' })}
+          <button type="button" class="button secondary" data-action="open-colors" aria-haspopup="dialog" aria-label="Cor do time (${palette[me.color].name})" style="${teamStyle(me)}"><span class="team-dot" aria-hidden="true"></span>Cor do time</button>
         </div>
         ${roomMembers()}
         <div class="room-controls">
@@ -372,11 +373,14 @@
   }
 
   function openColors(trigger) {
+    const online = inOnlineMode();
     const id = Number(trigger.dataset.colorTeam);
-    openDialog(`Cor do Time ${id + 1}`, `<div class="color-palette">${Object.entries(palette).map(([color, { name, fill }]) => {
-      const selected = setupColors[id] === color;
-      return `<button type="button" class="color-option" data-action="pick-color" data-color="${color}" data-color-team="${id}" aria-pressed="${selected}" ${selected ? 'autofocus' : ''}><span class="color-swatch" style="--swatch:${fill}" aria-hidden="true"></span>${name}</button>`;
-    }).join('')}</div>`);
+    const currentColor = online ? ownMember().color : setupColors[id];
+    const title = online ? 'Cor do seu time' : `Cor do Time ${id + 1}`;
+    openDialog(title, `<div class="color-palette">${Object.entries(palette).map(([color, { name, fill }]) => {
+      const selected = currentColor === color;
+      return `<button type="button" class="color-option" data-action="pick-color" data-color="${color}" ${online ? '' : `data-color-team="${id}"`} aria-pressed="${selected}" ${selected ? 'autofocus' : ''}><span class="color-swatch" style="--swatch:${fill}" aria-hidden="true"></span>${name}</button>`;
+    }).join('')}</div>${online ? '<p class="room-dialog-error form-error" role="alert"></p>' : ''}`);
   }
 
   function poolMessage() {
@@ -679,11 +683,10 @@
     'room-members'() { openDialog('Jogadores da sala', roomMembers()); },
     'edit-profile'() {
       const member = ownMember();
-      openDialog('Editar meu time', `<form id="room-profile" class="room-form">
+      openDialog('Editar nome do time', `<form id="room-profile" class="room-form">
         <label>Nome do seu time<input name="name" value="${escape(member.name)}" maxlength="24" required autocomplete="off"></label>
-        <label>Cor do time<select name="color">${Object.entries(palette).map(([value, { name }]) => `<option value="${value}" ${value === member.color ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
         <p class="room-dialog-error form-error" role="alert"></p>
-        <button class="button primary" type="submit">Salvar time</button>
+        <button class="button primary" type="submit">Salvar nome</button>
       </form>`);
     },
     'lobby-ready'() { roomAction('ready', { value: !ownMember().ready }); },
@@ -731,9 +734,17 @@
       }
     },
     'open-colors': openColors,
-    'pick-color'(target) {
-      const id = Number(target.dataset.colorTeam);
+    async 'pick-color'(target) {
       const { color } = target.dataset;
+      if (inOnlineMode()) {
+        const saved = await roomAction('profile', { color });
+        if (saved && dialog.open && dialog.contains(target)) {
+          dialog.close();
+          app.querySelector('[data-action="open-colors"]')?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      const id = Number(target.dataset.colorTeam);
       setupColors[id] = color;
       const trigger = app.querySelector(`[data-color-team="${id}"]`);
       trigger.style.cssText = teamStyle({ id, color });
@@ -832,7 +843,7 @@
     const submit = event.submitter;
     if (submit) submit.disabled = true;
     const saved = event.target.id === 'room-profile'
-      ? await roomAction('profile', { name: data.get('name'), color: data.get('color') })
+      ? await roomAction('profile', { name: data.get('name') })
       : await roomAction('start', { classes: data.getAll('classes') });
     if (submit) submit.disabled = false;
     if (saved && dialog.contains(event.target)) dialog.close();

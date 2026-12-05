@@ -162,10 +162,11 @@ function performAction(room, member, data, now) {
   const state = room.game;
   if (action === 'start') return startGame(room, data.classes);
   if (action === 'profile') {
-    const name = readName(data.name);
-    if (state || !name || nameTaken(room, name, member) || !allowedColors.includes(data.color)) return false;
-    if (member.name !== name || member.color !== data.color) member.ready = false;
-    Object.assign(member, { name, color: data.color });
+    const name = data.name === undefined ? member.name : readName(data.name);
+    const color = data.color === undefined ? member.color : data.color;
+    if (state || !name || nameTaken(room, name, member) || !allowedColors.includes(color)) return false;
+    if (member.name !== name || member.color !== color) member.ready = false;
+    Object.assign(member, { name, color });
     return true;
   }
   if (action === 'ready') {

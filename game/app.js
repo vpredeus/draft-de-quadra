@@ -45,15 +45,21 @@
     const { fill, ink, wash } = palette[Object.hasOwn(palette, color) ? color : defaultColors[id]];
     return `--team:${fill};--team-ink:${ink};--team-wash:${wash}`;
   };
-  const badge = team => `<span class="team-badge" style="${teamStyle(team)}" aria-hidden="true">${escape(team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'))}</span>`;
+  const initials = name => escape(name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'));
+  const badge = team => `<span class="team-badge" style="${teamStyle(team)}" aria-hidden="true">${initials(team.name)}</span>`;
   const teamName = team => escape(team.name);
-  const portrait = (player, className = '') => `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
+  function portrait(player, className = '') {
+    if (player.hasPhoto === false) return `<span class="portrait portrait-fallback ${className}" aria-hidden="true">${initials(player.name)}</span>`;
+    return `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
+  }
 
   let state = restore();
   let count = 3;
   const names = ['Time 1', 'Time 2', 'Time 3', 'Time 4'];
   const setupColors = [...defaultColors];
-  const classOptions = [['Atual', 'Atuais'], ['Lenda', 'Lendas'], ['Brasileirão', 'Brasileirão']];
+  const classOptions = [
+    ['Atual', 'Atuais'], ['Lenda', 'Lendas'], ['Brasileirão', 'Brasileirão'], ['Champions League', 'Champions League'],
+  ];
   const drawClasses = new Set(['Atual', 'Lenda']);
   let timer;
   let speed = 1;
@@ -144,7 +150,7 @@
     <section class="game-guide" aria-labelledby="guide-title">
       <h2 id="guide-title">Da mesa à quadra</h2>
       <div class="guide-grid">
-        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou mais. Os outros times podem aumentar o lance ou passar.')}
+        ${guideCard('gavel', 'Dê seu lance', 'O dealer abre com R$ 1 ou usa um dos dois pulos. Os outros times podem aumentar o lance ou passar.')}
         ${guideCard('shirt', 'Escale os cinco', 'Compre os atletas e distribua as posições após o leilão. As vagas restantes custam R$ 1 cada.')}
         ${guideCard('trophy', 'Dispute o título', 'Enfrente cada adversário em casa e fora. Acompanhe gols, cartões e defesas na simulação.')}
       </div>
@@ -181,13 +187,16 @@
   }
 
   function rosterCard(team) {
-    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados`)}
+    const jumps = game.skipsLeft(team);
+    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados · ${jumps} ${jumps === 1 ? 'pulo' : 'pulos'}`)}
       <ul>${team.picks.map(pick => `<li>${portrait(players[pick.player])}<span>${players[pick.player].name}</span><small>${money(pick.price)}</small></li>`).join('') || '<li class="roster-empty">Nenhum atleta comprado</li>'}</ul></article>`;
   }
 
   function auctionPage() {
     const { cursor, auctionLimit, lot, teams } = state;
     const player = players[state.deck[cursor]];
+    const tags = player.era === 'Aposentado' ? ['Aposentado', ...player.drawClasses] : player.drawClasses;
+    const tagStyles = { Atual: 'era', Lenda: 'era legend' };
     const dealer = teams[lot.dealer];
     const progress = 100 * (cursor + 1) / auctionLimit;
     return `${pageTitle('Leilão', 'Quem dá mais?', 'Um craque por vez. Confira seu saldo antes de dar o lance.', `<div class="lot-count"><span>LOTE</span><strong>${cursor + 1}<small> / ${auctionLimit}</small></strong></div>`)}
@@ -195,13 +204,13 @@
       <div class="auction-grid">
         <section class="player-panel" aria-label="Atleta sorteado">
           ${portrait(player, 'auction-portrait')}
-          <div class="player-tags"><span class="era ${player.era === 'Atual' ? '' : 'legend'}">${player.era}</span>${player.drawClass === 'Brasileirão' ? '<span>Brasileirão</span>' : ''}</div>
+          <div class="player-tags">${tags.map(tag => `<span class="${tagStyles[tag] ?? ''}">${tag}</span>`).join('')}</div>
           <div class="player-rating"><strong>${player.rating}</strong><span>NOTA NO JOGO</span></div>
           <div class="player-info"><p>${player.country}</p><h2>${player.name}</h2></div>
         </section>
         <section class="panel bid-panel" aria-label="Lances e arremate">
           ${lot.sold ? saleDetails(lot.sold, teams, cursor + 1 >= auctionLimit) : liveBid(lot, dealer, teams[lot.turn])}
-          ${lot.history.length ? `<details class="bid-history"><summary>Histórico de lances (${lot.history.length})</summary><ol>${[...lot.history].reverse().map(entry => `<li><span>${teamName(teams[entry.team])}</span><strong>${entry.passed ? 'Passou' : money(entry.price)}</strong></li>`).join('')}</ol></details>` : ''}
+          ${lot.history.length ? `<details class="bid-history"><summary>Histórico do lote (${lot.history.length})</summary><ol>${[...lot.history].reverse().map(entry => `<li><span>${teamName(teams[entry.team])}</span><strong>${entry.skipped ? 'Usou um pulo' : entry.passed ? 'Passou' : money(entry.price)}</strong></li>`).join('')}</ol></details>` : ''}
         </section>
       </div>
       <section class="section-block"><h2>Elencos e saldos</h2><div class="roster-grid">${teams.map(team => rosterCard(team)).join('')}</div></section>`;
@@ -216,12 +225,16 @@
   function liveBid(lot, dealer, team) {
     const min = (lot.bid?.price ?? 0) + 1;
     const max = game.maxBid(team);
-    return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · lance obrigatório'}</p>
+    const canSkip = game.canSkip(state, team.id);
+    const secondary = lot.bid ? button('Passar', 'pass', { style: 'secondary' })
+      : button('Pular atleta', 'skip', { style: 'secondary', disabled: !canSkip });
+    const openingNote = game.skipsLeft(team) && !canSkip ? 'Este atleta é necessário para fechar os elencos.' : '';
+    return `<div class="bid-content"><p class="bid-label"><span class="pulse-dot"></span>${lot.bid ? `Dealer · ${teamName(dealer)}` : 'Dealer · abertura do lance'}</p>
       <h2>${teamName(team)}, sua vez</h2>
       <div class="bid-amount"><span>${lot.bid ? `Maior lance · ${teamName(state.teams[lot.bid.team])}` : 'Lance inicial'}</span><strong>${money(lot.bid?.price ?? 1)}</strong></div>
       <form id="bid-form"><div class="bid-fields"><label>Seu lance (R$)<input id="bid-value" name="bid" type="number" min="${min}" max="${max}" step="1" value="${min}" required inputmode="numeric"></label></div>
-      <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.</p>
-      <div class="bid-buttons">${lot.bid ? button('Passar', 'pass', { style: 'secondary' }) : ''}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
+      <p class="bid-note">Limite de ${money(max)} com R$ 1 reservado por outra vaga.${!lot.bid && openingNote ? ` ${openingNote}` : ''}</p>
+      <div class="bid-buttons">${secondary}<button type="submit" class="button primary"><span>${lot.bid ? 'Aumentar lance' : 'Abrir leilão'}</span>${icon('gavel')}</button></div></form></div>`;
   }
 
   function lineupsPage() {
@@ -346,8 +359,8 @@
 
   function openRules() {
     openDialog('Como jogar', `<ol class="rules-list">
-      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Marque as classes que entram no sorteio: Atuais, Lendas e Brasileirão.</li>
-      <li><strong>Dê os lances por turno.</strong> O dealer gira a cada lote e precisa abrir com pelo menos R$ 1. Quem passa sai da disputa por aquele atleta.</li>
+      <li><strong>Prepare a mesa.</strong> De 2 a 4 times recebem R$ 20 em créditos fictícios cada. Marque Atuais, Lendas, Brasileirão ou Champions League. Cada atleta conta uma vez, mesmo quando pertence a mais de uma classe selecionada.</li>
+      <li><strong>Dê os lances por turno.</strong> Cada time tem dois pulos por leilão para quando for dealer. Ao pular, outro time pode abrir o lance. Se o atleta for necessário para fechar os elencos, o dealer precisa dar um lance. Depois da abertura, passar continua disponível sem gastar pulo.</li>
       <li><strong>Complete o quinteto.</strong> Ao fim do leilão, o jogo usa R$ 1 por vaga aberta para comprar os atletas restantes. Depois, distribua os cinco atletas livremente entre goleiro, fixo, alas e pivô.</li>
       <li><strong>Dispute a liga.</strong> Cada time enfrenta os demais em jogos de ida e volta, com o mando invertido. As partidas simulam 40 minutos acelerados. Vitória vale 3 pontos e empate vale 1.</li>
     </ol><p class="table-note">As notas são adaptações para o jogo. <a href="assets/ft_jogadores/creditos.html">Créditos das fotos</a></p>`);
@@ -451,6 +464,12 @@
     rules: openRules,
     restart: confirmRestart,
     'restart-confirm': reset,
+    skip() {
+      if (game.skip(state, state.lot.turn)) {
+        save();
+        render(true);
+      }
+    },
     pass() {
       if (game.pass(state, state.lot.turn)) {
         save();

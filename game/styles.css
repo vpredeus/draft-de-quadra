@@ -159,7 +159,9 @@ input, select { min-width: 0; }
 .player-panel { padding: 26px; min-height: 347px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; }
 .player-panel::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, #091b13f5, #091b1373), linear-gradient(0deg, #091b13, transparent 75%), url('assets/quadra.jpg') 60% 62%/cover; }
 .portrait { display: block; border-radius: 50%; object-fit: cover; background: #dce8d8; }
+.portrait-fallback { display: grid; place-items: center; color: #294734; font-size: 10px; font-weight: 800; }
 .auction-portrait { position: absolute; z-index: -1; top: 29px; right: 24px; width: clamp(110px, 19vw, 234px); aspect-ratio: 1; border: 3px solid #e3f0df3d; box-shadow: 0 0 0 8px #bde3b618; }
+.auction-portrait.portrait-fallback { background: #234333; color: #d2e7c9; font: italic 800 clamp(42px, 7vw, 86px)/1 var(--display); }
 .player-info { max-width: 100%; text-shadow: 0 2px 12px #07120c; }
 .player-tags, .player-info > div { display: flex; flex-wrap: wrap; gap: 7px; }
 .player-tags > span, .player-info > div > span { border: 1px solid #c4e1c866; color: #eff5e9; border-radius: 5px; background: #12251ac9; padding: 4px 9px; font-size: 11px; font-weight: 800; }

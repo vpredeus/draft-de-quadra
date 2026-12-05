@@ -5,8 +5,19 @@
   const dialog = document.querySelector('#dialog');
   const steps = document.querySelector('#steps');
   const storageKey = 'draft-de-quadra-v1';
-  const colors = ['#226347', '#a34436', '#4b55a0', '#89641b'];
-  const colorWash = ['#e3f2e9', '#f7e8e1', '#e9eafa', '#f9eed7'];
+  const palette = {
+    verde: { name: 'Verde', fill: '#226347', ink: '#226347', wash: '#e3f2e9' },
+    vermelho: { name: 'Vermelho', fill: '#a34436', ink: '#a34436', wash: '#f7e8e1' },
+    azul: { name: 'Azul', fill: '#3464ad', ink: '#2c5492', wash: '#e8f0fc' },
+    roxo: { name: 'Roxo', fill: '#783fa0', ink: '#68348d', wash: '#f0e6f7' },
+    amarelo: { name: 'Amarelo', fill: '#e8b633', ink: '#795712', wash: '#f9eed7' },
+    laranja: { name: 'Laranja', fill: '#e47b32', ink: '#923e0b', wash: '#faecdf' },
+    rosa: { name: 'Rosa', fill: '#d4518f', ink: '#943060', wash: '#f9e6ee' },
+    cinza: { name: 'Cinza', fill: '#747a83', ink: '#4b5260', wash: '#e9edf1' },
+    preto: { name: 'Preto', fill: '#202128', ink: '#202128', wash: '#e4e5ea' },
+    branco: { name: 'Branco', fill: '#ffffff', ink: '#3f4c46', wash: '#f1f4f0' },
+  };
+  const defaultColors = ['verde', 'vermelho', 'azul', 'amarelo'];
   const glyphs = {
     mark: '<path d="M2.5 19.5 10 4.5h5l-7.5 15z" fill="currentColor" stroke="none"/><path d="m11 19.5 7.5-15h3L14 19.5z" fill="currentColor" stroke="none"/>',
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
@@ -29,14 +40,18 @@
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const money = value => `R$ ${value}`;
   const button = (label, action, options = {}) => `<button type="button" class="button ${options.style ?? 'primary'}" data-action="${action}" ${options.disabled ? 'disabled' : ''}>${options.before ? icon(options.before) : ''}<span>${label}</span>${options.after ? icon(options.after) : ''}</button>`;
-  const teamStyle = id => `--team:${colors[id]};--team-wash:${colorWash[id]}`;
-  const badge = team => `<span class="team-badge" style="${teamStyle(team.id)}" aria-hidden="true">${escape(team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'))}</span>`;
+  const teamStyle = ({ id, color }) => {
+    const { fill, ink, wash } = palette[Object.hasOwn(palette, color) ? color : defaultColors[id]];
+    return `--team:${fill};--team-ink:${ink};--team-wash:${wash}`;
+  };
+  const badge = team => `<span class="team-badge" style="${teamStyle(team)}" aria-hidden="true">${escape(team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('pt-BR'))}</span>`;
   const teamName = team => escape(team.name);
   const portrait = (player, className = '') => `<img class="portrait ${className}" src="assets/ft_jogadores/${player.id}.jpg" alt="" decoding="async">`;
 
   let state = restore();
   let count = 3;
   const names = ['Time 1', 'Time 2', 'Time 3', 'Time 4'];
+  const setupColors = [...defaultColors];
   const eras = new Set(['Atual', 'Lenda']);
   let timer;
   let speed = 1;
@@ -84,14 +99,14 @@
         <div class="setup-intro">
           <span class="feature-icon">${icon('users')}</span>
           <h2 id="setup-title">Criar campeonato</h2>
-          <p>Adicione os times para começar o sorteio.</p>
+          <p>Dê um nome e uma cor a cada time.</p>
         </div>
         <form id="setup-form">
           <fieldset class="count-field">
             <legend>Quantidade de times</legend>
             <div class="segmented">${[2, 3, 4].map(number => `<button type="button" aria-pressed="${count === number}" data-action="count" data-count="${number}">${number} times</button>`).join('')}</div>
           </fieldset>
-          <div class="name-fields">${names.slice(0, count).map((name, index) => `<label class="name-field"><span class="name-label" style="${teamStyle(index)}"><span class="team-dot"></span>Time ${index + 1}</span><input data-team="${index}" aria-label="Nome do time ${index + 1}" name="team-${index}" maxlength="24" value="${escape(name)}" placeholder="Nome do time" autocomplete="off"></label>`).join('')}</div>
+          <div class="name-fields">${names.slice(0, count).map((name, index) => `<div class="name-field"><button class="name-label" type="button" data-action="open-colors" data-color-team="${index}" aria-haspopup="dialog" aria-label="${colorButtonLabel(index)}" style="${teamStyle({ id: index, color: setupColors[index] })}"><span class="team-dot" aria-hidden="true"></span>Time ${index + 1}</button><input data-team="${index}" aria-label="Nome do time ${index + 1}" name="team-${index}" maxlength="24" value="${escape(name)}" placeholder="Nome do time" autocomplete="off"></div>`).join('')}</div>
           <fieldset class="era-field"><legend>Classes do sorteio</legend><div>${[['Atual', 'Atuais'], ['Lenda', 'Lendas']].map(([value, label]) => `<label><input type="checkbox" value="${value}" data-era ${eras.has(value) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>
           <p class="form-error" id="setup-error" role="alert" hidden></p>
           <p class="setup-note" id="setup-note" aria-live="polite">${poolMessage()}</p>
@@ -107,6 +122,18 @@
         ${guideCard('trophy', 'Dispute o título', 'Veja gols, cartões e defesas ao vivo na simulação. Cada time enfrenta todos os demais.')}
       </div>
     </section>`;
+  }
+
+  function colorButtonLabel(index) {
+    return `Cor do Time ${index + 1} (${palette[setupColors[index]].name})`;
+  }
+
+  function openColors(trigger) {
+    const id = Number(trigger.dataset.colorTeam);
+    openDialog(`Cor do Time ${id + 1}`, `<div class="color-palette">${Object.entries(palette).map(([color, { name, fill }]) => {
+      const selected = setupColors[id] === color;
+      return `<button type="button" class="color-option" data-action="pick-color" data-color="${color}" data-color-team="${id}" aria-pressed="${selected}" ${selected ? 'autofocus' : ''}><span class="color-swatch" style="--swatch:${fill}" aria-hidden="true"></span>${name}</button>`;
+    }).join('')}</div>`);
   }
 
   function poolMessage() {
@@ -127,7 +154,7 @@
   }
 
   function rosterCard(team) {
-    return `<article class="roster-card" style="${teamStyle(team.id)}">${rosterHeader(team, `${team.picks.length}/5 comprados`)}
+    return `<article class="roster-card" style="${teamStyle(team)}">${rosterHeader(team, `${team.picks.length}/5 comprados`)}
       <ul>${team.picks.map(pick => `<li>${portrait(players[pick.player])}<span>${players[pick.player].name}</span><small>${money(pick.price)}</small></li>`).join('') || '<li class="roster-empty">Nenhum atleta comprado</li>'}</ul></article>`;
   }
 
@@ -180,7 +207,7 @@
 
   function lineupCard(team) {
     const empty = game.emptySlots(team).length;
-    return `<article class="roster-card expanded" style="${teamStyle(team.id)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
+    return `<article class="roster-card expanded" style="${teamStyle(team)}">${rosterHeader(team, `${5 - empty}/5 escalados`)}
       <div class="lineup-fields">${game.positions.map(role => {
         const pick = team.roster[role];
         return `<label><span>${game.roles[role]}</span><div class="lineup-select">${pick ? portrait(players[pick.player]) : '<span class="empty-portrait" aria-hidden="true"></span>'}<select data-lineup="${team.id}" data-role="${role}" aria-label="${game.roles[role]} de ${teamName(team)}"><option value="">Selecione um atleta</option>${team.picks.map(({ player }) => `<option value="${player}" ${pick?.player === player ? 'selected' : ''}>${players[player].name}</option>`).join('')}</select></div></label>`;
@@ -210,7 +237,7 @@
         <div class="clock-line"><span id="match-clock">${formatClock(match.minute)}</span><progress id="match-progress" aria-label="Tempo de jogo" value="${match.minute}" max="${game.duration}"></progress><span>40:00</span></div>
         <div class="match-controls" id="match-controls">${matchControls(match)}</div>
       </section>
-        <section class="panel court-panel"><h2>Na quadra</h2><div class="court-teams">${teams.map(team => `<span style="${teamStyle(team.id)}"><i></i>${teamName(team)}</span>`).join('')}</div><div id="court-players" class="court">${courtView(match)}</div><div class="court-legend">${Object.entries(courtSymbols).map(([type, label]) => `<span>${courtMarker(type)}${label}</span>`).join('')}</div></section>
+        <section class="panel court-panel"><h2>Na quadra</h2><div class="court-teams">${teams.map(team => `<span style="${teamStyle(team)}"><i></i>${teamName(team)}</span>`).join('')}</div><div id="court-players" class="court">${courtView(match)}</div><div class="court-legend">${Object.entries(courtSymbols).map(([type, label]) => `<span>${courtMarker(type)}${label}</span>`).join('')}</div></section>
         <section class="panel timeline"><h2>Lances da partida</h2><p id="match-announcement" role="status" class="visually-hidden"></p><ol id="events">${eventsView(match)}</ol></section>
         <section class="panel match-list"><h2>Confrontos</h2>${fixtureList()}</section>
       </div>`;
@@ -236,7 +263,7 @@
       }
       const description = Object.entries(markers).filter(([, total]) => total).map(([type, total]) => `${courtSymbols[type]} (${total})`).join(', ');
       const label = `${player.name}, ${team.name}, ${game.roles[role]}${description ? `, ${description}` : ''}`;
-      return `<div class="court-player ${markers.red ? 'sent-off' : ''}" style="${teamStyle(team.id)};--x:${side ? 100 - x : x}%;--y:${side ? 100 - y : y}%" role="img" aria-label="${escape(label)}" title="${escape(label)}"><div class="court-token">${portrait(player)}<div class="court-badges" aria-hidden="true">${Object.entries(markers).filter(([, total]) => total).map(([type, total]) => courtMarker(type, total)).join('')}</div></div><span class="court-name">${player.name}</span></div>`;
+      return `<div class="court-player ${markers.red ? 'sent-off' : ''}" style="${teamStyle(team)};--x:${side ? 100 - x : x}%;--y:${side ? 100 - y : y}%" role="img" aria-label="${escape(label)}" title="${escape(label)}"><div class="court-token">${portrait(player)}<div class="court-badges" aria-hidden="true">${Object.entries(markers).filter(([, total]) => total).map(([type, total]) => courtMarker(type, total)).join('')}</div></div><span class="court-name">${player.name}</span></div>`;
     }).join('')).join('')}`;
   }
 
@@ -365,6 +392,17 @@
   }
 
   const actions = {
+    'open-colors': openColors,
+    'pick-color'(target) {
+      const id = Number(target.dataset.colorTeam);
+      const { color } = target.dataset;
+      setupColors[id] = color;
+      const trigger = app.querySelector(`[data-color-team="${id}"]`);
+      trigger.style.cssText = teamStyle({ id, color });
+      trigger.setAttribute('aria-label', colorButtonLabel(id));
+      dialog.close();
+      trigger.focus({ preventScroll: true });
+    },
     count(target) {
       count = Number(target.dataset.count);
       render();
@@ -465,6 +503,7 @@
       }
       state = game.start(teamNames, [...eras]);
       if (!state) return;
+      state.teams.forEach(team => { team.color = setupColors[team.id]; });
       save();
       render(true);
     } else if (event.target.id === 'bid-form') {

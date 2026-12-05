@@ -120,8 +120,14 @@ test('edição de perfil volta a aguardar prontidão e o anfitrião escolhe as c
   const host = await api.create();
   const guest = await api.join(host);
   await markReady(api, [host, guest]);
-  await api.action(guest, undefined, 'profile', { name: 'Time 1', color: 'roxo' }, 409);
-  const edited = await api.action(guest, undefined, 'profile', { name: ' Esquadrão   Roxo ', color: 'roxo' });
+  await api.action(guest, undefined, 'profile', { name: 'Time 1' }, 409);
+  await api.action(guest, undefined, 'profile', { color: 'inexistente' }, 409);
+  const recolored = await api.action(guest, undefined, 'profile', { color: 'roxo' });
+  assert.equal(recolored.members[1].name, guest.room.members[1].name);
+  assert.equal(recolored.members[1].color, 'roxo');
+  assert.equal(recolored.members[1].ready, false);
+  await markReady(api, [guest]);
+  const edited = await api.action(guest, undefined, 'profile', { name: ' Esquadrão   Roxo ' });
   assert.equal(edited.members[1].name, 'Esquadrão Roxo');
   assert.equal(edited.members[1].color, 'roxo');
   assert.equal(edited.members[1].ready, false);

@@ -537,7 +537,7 @@
     const rows = game.standings(state);
     const winners = rows.filter(row => !game.compareStandings(rows[0], row));
     const title = winners.map(row => teamName(row.team)).join(' · ');
-    return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.', inOnlineMode() ? '' : button('Novo campeonato', 'restart', { style: 'secondary', after: 'arrow' }))}
+    return `${pageTitle('Campeonato encerrado', 'Classificação final', 'Todos os confrontos terminaram.')}
       <section class="champion"><span>${icon('trophy')}</span><div><p>${winners.length === 1 ? 'CAMPEÃO' : 'CAMPEÕES · TÍTULO COMPARTILHADO'}</p><h2>${title}</h2><div>${winners[0].points} ${winners[0].points === 1 ? 'ponto' : 'pontos'}</div></div></section>
       <div class="league-grid results-grid"><section class="panel table-panel"><h2>Tabela da liga</h2>${tableView()}</section><section class="panel match-list"><h2>Resultados</h2>${fixtureList()}</section></div>`;
   }
@@ -562,12 +562,16 @@
     const onlineMode = inOnlineMode();
     state = onlineMode ? room?.game : localState;
     steps.hidden = !local && !(onlineMode && state);
-    document.querySelector('#restart-session').hidden = !local || !state || state.phase === 'results';
     if (!steps.hidden) renderSteps();
     const gameView = { auction: auctionPage, lineups: lineupsPage, league: leaguePage, results: resultsPage }[state?.phase];
     const view = local ? gameView ?? setupPage : onlineMode ? gameView ?? onlinePage : modePage;
-    const backLink = local || onlineMode ? `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>` : '';
-    app.innerHTML = backLink + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
+    let navigation = '';
+    if (local && state) {
+      navigation = '<button class="back-to-modes" type="button" data-action="restart">Cancelar partida</button>';
+    } else if (local || onlineMode) {
+      navigation = `<a class="back-to-modes" href="#">${icon('arrow')}Voltar aos modos</a>`;
+    }
+    app.innerHTML = navigation + (onlineMode ? roomHeader() + '<p id="online-status" class="online-status" role="status"></p>' : '') + view();
     if (onlineMode) showRoomStatus();
     if (focus) {
       app.focus({ preventScroll: true });
@@ -625,11 +629,7 @@
 
   function confirmRestart() {
     if (!state) return;
-    if (state.phase === 'results') {
-      reset();
-      return;
-    }
-    openDialog('Começar outra sessão?', `<p>O progresso deste campeonato será apagado deste aparelho.</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Continuar jogando</button></form>${button('Encerrar sessão', 'restart-confirm')}</div>`);
+    openDialog('Cancelar partida?', `<p>O progresso deste campeonato será apagado deste aparelho.</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Continuar jogando</button></form>${button('Cancelar partida', 'restart-confirm')}</div>`);
   }
 
   function reset() {

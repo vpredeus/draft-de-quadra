@@ -104,6 +104,8 @@ input, select { min-width: 0; }
 .online-status { margin-bottom: 12px; padding: 8px 12px; border-left: 3px solid #65946d; border-radius: 4px; background: #e4eddd; font-size: 14px; font-weight: 700; }
 .online-status:empty, .room-dialog-error:empty { display: none; }
 .room-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding: 9px 11px; }
+.room-header--playing { position: sticky; top: 8px; z-index: 2; }
+.room-header--playing [data-action='cancel-vote'] { color: #8b3329; border-color: #dab4ac; }
 .room-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .room-header .room-controls { justify-content: flex-end; }
 .room-header strong, .room-header span { display: block; overflow-wrap: anywhere; }
@@ -358,6 +360,8 @@ dialog:has(.color-palette) { width: min(360px, calc(100% - 30px)); padding: 16px
   .guide-card .feature-icon { width: 32px; height: 32px; }
 }
 @media (max-width: 700px) {
+  .room-header--playing { flex-direction: column; align-items: stretch; gap: 6px; }
+  .room-header--playing .room-controls { justify-content: flex-start; }
   .container { width: calc(100% - 28px); }
   .top-bar { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding-top: 10px; }
   .top-bar:has(#steps[hidden]) { padding-bottom: 10px; }

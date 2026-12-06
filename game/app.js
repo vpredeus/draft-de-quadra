@@ -192,7 +192,7 @@
     const votes = room.members.filter(member => member.cancelVote).length;
     const voteCount = votes ? ` (${votes}/${room.members.length})` : '';
     const cancelLabel = `Cancelar partida${voteCount}`;
-    return `<section class="panel room-header" aria-label="Informações da sala"><div><strong>Sala ${room.code}</strong>
+    return `<section class="panel room-header${room.game ? ' room-header--playing' : ''}" aria-label="Informações da sala"><div><strong>Sala ${room.code}</strong>
       <span>${teamName(ownMember())}${room.me.host ? ' · Anfitrião' : ''}</span></div>
       <div class="room-controls">
         ${room.game ? button('Jogadores da sala', 'room-members', { style: 'secondary' }) + button(cancelLabel, 'cancel-vote', { style: 'secondary' }) : ''}
@@ -712,22 +712,29 @@
     'cancel-vote'() {
       const voted = ownMember().cancelVote;
       openDialog('Cancelar partida?', `<p>A partida só termina quando todos os jogadores da sala aprovarem. Depois da aprovação, todos voltam à sala de espera.</p>
+        <p class="room-dialog-error form-error" role="alert"></p>
         <div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Voltar</button></form>
         ${button(voted ? 'Retirar meu voto' : 'Votar para cancelar', 'confirm-cancel-vote')}</div>`);
     },
-    'confirm-cancel-vote'() {
-      dialog.close();
-      roomAction('cancel-vote', { value: !ownMember().cancelVote });
+    async 'confirm-cancel-vote'(target) {
+      if (pending) return;
+      target.disabled = true;
+      const saved = await roomAction('cancel-vote', { value: !ownMember().cancelVote });
+      target.disabled = false;
+      if (saved && dialog.open && dialog.contains(target)) dialog.close();
     },
     'leave-room'() {
       let warning = room.game ? 'Seu time continuará no campeonato com lances e escalação automáticos.' : 'Sua vaga será liberada para outro jogador.';
       if (room.me.host) warning = `Outro jogador se tornará anfitrião. ${warning}`;
       if (room.members.length === 1) warning = 'A sala será encerrada quando você sair.';
-      openDialog('Sair da sala?', `<p>${warning}</p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Cancelar</button></form>${button('Sair da sala', 'confirm-leave-room')}</div>`);
+      openDialog('Sair da sala?', `<p>${warning}</p><p class="room-dialog-error form-error" role="alert"></p><div class="dialog-actions"><form method="dialog"><button class="button secondary" type="submit">Voltar</button></form>${button('Sair da sala', 'confirm-leave-room')}</div>`);
     },
-    'confirm-leave-room'() {
-      dialog.close();
-      if (room) sendRoomRequest({ op: 'leave' });
+    async 'confirm-leave-room'(target) {
+      if (pending) return;
+      target.disabled = true;
+      const left = await sendRoomRequest({ op: 'leave' });
+      target.disabled = false;
+      if (left && dialog.open && dialog.contains(target)) dialog.close();
     },
     async 'copy-invite'() {
       const url = new URL(location.href);

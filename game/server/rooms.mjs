@@ -70,7 +70,7 @@ async function createRoom(store, data) {
 }
 
 function tickDuration(room) {
-  return 700 / room.clock.speed;
+  return 350 / room.clock.speed;
 }
 
 function endGame(room, completed = false) {

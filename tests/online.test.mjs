@@ -241,7 +241,7 @@ test('voto feito na escalação pode ser concluído durante a partida e zera o r
   const ready = await api.state(host);
   const fixtures = await api.action(host, ready.revision, 'start-league');
   await api.action(host, fixtures.revision, 'play');
-  now += 2_100;
+  now += 1_050;
   const live = await api.state(guest);
   assert.equal(live.game.fixtures[0].minute, 3);
   const cancelled = await api.action(guest, undefined, 'cancel-vote', { value: true });
@@ -301,8 +301,10 @@ for (const count of [2, 3, 4]) {
 
     await api.action(sessions[1], room.revision, 'play', {}, 403);
     room = await api.action(host, room.revision, 'play');
-    assert.equal(room.clock.nextAt, now + 700);
-    now += 2_100;
+    assert.equal(room.clock.nextAt, now + 350);
+    now += 349;
+    assert.equal(await api.state(sessions[1], room.version), null);
+    now += 701;
     const polls = await Promise.all(sessions.map(session => api.state(session, room.version)));
     assert.ok(polls.every(state => state.version === polls[0].version && state.game.fixtures[0].minute === 3));
     room = await api.action(host, room.revision, 'play');
@@ -314,8 +316,14 @@ for (const count of [2, 3, 4]) {
 
     for (let index = 0; index < pairs.length; index++) {
       room = await api.action(host, room.revision, 'play');
-      assert.equal(room.clock.nextAt, now + 175);
-      now += 7_000;
+      assert.equal(room.clock.nextAt, now + 87.5);
+      now += 3_499;
+      if (index > 0) {
+        const almost = await api.state(sessions.at(-1));
+        assert.equal(almost.game.fixtures[index].minute, 39);
+        assert.equal(almost.game.fixtures[index].done, false);
+      }
+      now++;
       room = await api.state(sessions.at(-1));
       const result = (room.game ?? room.lastGame).fixtures[index];
       assert.equal(result.done, true);

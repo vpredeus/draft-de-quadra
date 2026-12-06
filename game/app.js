@@ -269,9 +269,14 @@
     if (inOnlineMode() && roomSession) pollTimer = setTimeout(pollRoom, delay);
   }
 
+  function roomPollDelay() {
+    if (connectionError) return 3000;
+    return room?.clock.nextAt != null ? 450 : 900;
+  }
+
   async function pollRoom() {
     if (pending || polling) {
-      scheduleRoomPoll(900);
+      scheduleRoomPoll(roomPollDelay());
       return;
     }
     const session = roomSession;
@@ -292,7 +297,7 @@
       }
     } finally {
       polling = false;
-      scheduleRoomPoll(connectionError ? 3000 : 900);
+      scheduleRoomPoll(roomPollDelay());
     }
   }
 
@@ -327,7 +332,7 @@
     } finally {
       pending = false;
       showRoomStatus();
-      scheduleRoomPoll(900);
+      scheduleRoomPoll(roomPollDelay());
     }
   }
 

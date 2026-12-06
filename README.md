@@ -22,7 +22,7 @@ Cada jogador dá lances na sua vez e confirma a própria escalação. O anfitri�
 
 Durante o leilão, a escalação e os jogos, **Cancelar partida** abre uma votação. Todos os jogadores da sala precisam aprovar para voltar à espera. **Sair da sala** permite que um jogador saia individualmente. Ao terminar a última partida, o jogo mostra a classificação final para todos. Cada jogador usa **Voltar à sala** para retornar à espera, onde pode consultar a classificação anterior ou marcar que está pronto para outro campeonato.
 
-Recarregar a página na mesma aba recupera seu time. A sala expira após 24 horas sem alterações. A simulação tem um relógio compartilhado, e os navegadores consultam o servidor a cada segundo enquanto a sala está aberta.
+Recarregar a página na mesma aba recupera seu time. A sala expira após 24 horas sem alterações. Os 40 minutos simulados levam cerca de 14 segundos na velocidade 1×. O relógio é compartilhado e os navegadores consultam o servidor com mais frequência durante o jogo ao vivo.
 
 ### Testar no computador
 
